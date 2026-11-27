@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>スクラップ帳</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#2f5d50">
+<style>
+:root{
+  --bg:#f5f1e8; --card:#fffdf8; --ink:#22211f; --muted:#6b675f; --line:#e2dccf;
+  --accent:#2f5d50; --accent-ink:#fff; --chip:#ece6d8; --chip-on:#2f5d50; --danger:#a23b2a;
+  --shadow:0 1px 2px rgba(60,50,30,.08),0 2px 8px rgba(60,50,30,.06);
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#1c1b19; --card:#262522; --ink:#eee9df; --muted:#a8a295; --line:#3a3833;
+    --accent:#7fb8a4; --accent-ink:#10201a; --chip:#33312c; --chip-on:#7fb8a4; --danger:#e08b7a;
+    --shadow:0 1px 2px rgba(0,0,0,.3); }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;font-size:16px;line-height:1.6;-webkit-text-size-adjust:100%}
+a{color:var(--accent)}
+button,input,select,textarea{font:inherit;color:inherit}
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));background:var(--bg);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;font-size:1.15rem;text-decoration:none;color:var(--ink);margin-right:auto;letter-spacing:.04em}
+.badge{font-size:.75rem;background:#d9822b;color:#fff;border-radius:99px;padding:2px 10px}
+.ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:4px 12px;cursor:pointer}
+main{max-width:1100px;margin:0 auto;padding:12px 16px 100px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);text-decoration:none;color:var(--ink);cursor:pointer;box-shadow:var(--shadow)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.btn.danger{color:var(--danger)}
+.btn:disabled{opacity:.5}
+.hint{color:var(--muted);font-size:.85rem;margin:6px 0}
+.empty{color:var(--muted);text-align:center;padding:40px 0}
+.warn{color:var(--danger)}
+/* list */
+.search input{width:100%;min-height:46px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.row{display:flex;align-items:center;gap:10px;margin:10px 0}
+.row select{min-height:38px;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:0 8px}
+.count{color:var(--muted);font-size:.9rem;margin-left:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}
+.chip{border:none;background:var(--chip);border-radius:99px;padding:4px 12px;font-size:.88rem;cursor:pointer;text-decoration:none;color:var(--ink)}
+.chip small{color:var(--muted)}
+.chip.on{background:var(--chip-on);color:var(--accent-ink)}
+.chip.on small{color:inherit;opacity:.8}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.card{display:flex;flex-direction:column;background:var(--card);border-radius:12px;overflow:hidden;text-decoration:none;color:var(--ink);box-shadow:var(--shadow);border:1px solid var(--line)}
+.thumb{position:relative;aspect-ratio:3/4;background:var(--chip);overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.thumb .noimg{display:grid;place-items:center;height:100%;color:var(--muted);font-size:.85rem;padding:8px;text-align:center}
+.pages-n{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:.75rem;border-radius:6px;padding:1px 7px}
+.card .meta{padding:8px 10px 10px}
+.card .title{font-weight:700;font-size:.95rem;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card .sub{color:var(--muted);font-size:.78rem;margin-top:2px}
+.card .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.card .tags span{background:var(--chip);border-radius:99px;font-size:.72rem;padding:0 8px}
+.fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));width:62px;height:62px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:2rem;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+/* detail */
+.crumbs{margin:4px 0 8px}
+.crumbs a{text-decoration:none}
+.detail h1,.form h1{font-size:1.35rem;line-height:1.45;margin:4px 0 6px}
+.detail .sub{color:var(--muted);margin:0 0 6px}
+.detail .tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.memo{background:var(--card);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px;margin:12px 0;white-space:pre-wrap}
+.memo h2{font-size:.85rem;color:var(--muted);margin:0 0 4px}
+.images{display:flex;flex-direction:column;gap:12px;margin:14px 0}
+.imgbtn{padding:0;border:1px solid var(--line);background:var(--card);border-radius:10px;overflow:hidden;cursor:zoom-in;max-width:760px}
+.imgbtn img{display:block;width:100%;height:auto;min-height:120px}
+details.ocr{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:12px 0}
+details.ocr summary{cursor:pointer;font-weight:700}
+details.ocr pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:.92rem;max-height:60vh;overflow:auto;margin:10px 0}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}
+.stamp{color:var(--muted);font-size:.78rem}
+@media (min-width:900px){
+  .detail{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:0 28px;align-items:start}
+  .detail > .images{grid-column:1;grid-row:1 / span 20}
+  .detail > :not(.images){grid-column:2}
+}
+/* form */
+.form label{display:block;margin:12px 0;font-weight:600;font-size:.92rem}
+.form input:not([type=checkbox]),.form textarea,.form select{display:block;width:100%;margin-top:4px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:400}
+.form textarea{line-height:1.6}
+.form .two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.form label.check{display:flex;align-items:flex-start;gap:10px;font-weight:400}
+.form label.check input{width:22px;height:22px;margin-top:2px;flex:none}
+.pages-box{background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:12px;margin:10px 0}
+.pages{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px}
+.pg{flex:none;width:130px}
+.pg-img{height:170px;border-radius:8px;overflow:hidden;background:var(--chip);display:grid;place-items:center}
+.pg-img canvas,.pg-img img{max-width:100%;max-height:100%;display:block}
+.pg-img.editable{cursor:pointer;outline:2px solid transparent}
+.pg-bar{display:flex;align-items:center;gap:4px;margin-top:4px}
+.pg-bar span{margin-right:auto;color:var(--muted);font-size:.85rem}
+.pg-bar button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;padding:0}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.suggest{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+/* overlay / modal */
+#overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:grid;place-items:center}
+#overlay[hidden]{display:none}
+.ov-box{background:var(--card);border-radius:14px;padding:22px 26px;min-width:240px;text-align:center}
+.spinner{width:36px;height:36px;border-radius:50%;border:4px solid var(--chip);border-top-color:var(--accent);margin:0 auto 10px;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;background:#222;color:#fff;border-radius:10px;padding:10px 16px;max-width:calc(100% - 32px);font-size:.92rem;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#toast[hidden]{display:none}
+.modal{position:fixed;inset:0;z-index:40;background:#111;color:#fff;display:flex;flex-direction:column}
+.ed-bar{display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap;justify-content:center}
+.ed-bar button{min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid #555;background:#2a2a2a;color:#fff;cursor:pointer}
+.ed-bar button.primary{background:#7fb8a4;color:#10201a;border-color:#7fb8a4;font-weight:700}
+.ed-stage{flex:1;min-height:0;display:grid;place-items:center;padding:0 12px}
+.ed-stage canvas{touch-action:none;display:block}
+.modal .hint{color:#bbb;text-align:center;padding:0 16px}
+.viewer{overflow:auto;display:block}
+.viewer img{display:block;margin:0 auto;max-width:100%;cursor:zoom-in}
+.viewer img.actual{max-width:none;cursor:zoom-out}
+.viewer .close{position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;z-index:2;min-height:44px;padding:6px 16px;border-radius:10px;border:none;background:rgba(0,0,0,.7);color:#fff;font-size:1rem}
+.login{max-width:520px;margin:40px auto;text-align:center}
+.login h1{font-size:1.6rem}
+.login p{text-align:left}
+</style>
+</head>
+<body>
+<header class="bar">
+  <a href="#/" class="brand">スクラップ帳</a>
+  <span id="modeBadge" class="badge" hidden>お試しモード</span>
+  <button id="syncBtn" class="ghost" hidden title="ほかの端末で追加したものを読み込む">↻ 最新にする</button>
+</header>
+<main id="view"></main>
+<div id="overlay" hidden><div class="ov-box"><div class="spinner"></div><p id="ovText"></p></div></div>
+<div id="toast" hidden></div>
+<input type="file" id="pickCamera" accept="image/*" capture="environment" hidden>
+<input type="file" id="pickFiles" accept="image/*" multiple hidden>
+<script>
+'use strict';
+/* ================= 設定 ================= */
+const CONFIG = {
+  // Google Cloud で作った「OAuth クライアント ID」をここに貼る。
+  // 空のままだと「お試しモード」（この端末のブラウザの中だけに保存）で動きます。
+  CLIENT_ID: '865631628155-7qq5vsetvslc2rnnpjdb5c34sapshsch.apps.googleusercontent.com',
+  FOLDER_NAME: 'スクラップ帳',   // Googleドライブに作るフォルダの名前
+  MAX_SIDE: 2400, JPEG_Q: 0.88,  // 保存する画像の長い辺（px）と画質
+  THUMB_SIDE: 400, THUMB_Q: 0.72 // 一覧用の小さい画像
+};
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+
+/* ================= 小道具 ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const view = $('#view');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const fmtDate = s => { if (!s) return ''; const [y, m, d] = s.split('-'); return d ? `${y}年${+m}月${+d}日` : s; };
+const fmtStamp = s => { if (!s) return ''; const d = new Date(s); return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const norm = s => String(s ?? '').normalize('NFKC').toLowerCase();
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
+const safeName = s => (s || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'スクラップ';
+const parseTags = s => [...new Set(String(s || '').split(/[\s,、，]+/).map(t => t.replace(/^#/, '').trim()).filter(Boolean))];
+
+let toastTimer;
+function toast(msg, ms = 2800) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, ms); }
+function busy(msg) { $('#ovText').textContent = msg; $('#overlay').hidden = false; }
+function idle() { $('#overlay').hidden = true; }
+
+/* ================= 端末の中の保存（IndexedDB） ================= */
+const idb = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('scrapbook', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('shared', { autoIncrement: true }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  async function tx(store, mode, fn) {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction(store, mode); const req = fn(t.objectStore(store));
+      t.oncomplete = () => res(req ? req.result : undefined); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+  }
+  return {
+    get: k => tx('kv', 'readonly', s => s.get(k)),
+    set: (k, v) => tx('kv', 'readwrite', s => s.put(v, k)),
+    del: k => tx('kv', 'readwrite', s => s.delete(k)),
+    async takeShared() { const all = await tx('shared', 'readonly', s => s.getAll()); await tx('shared', 'readwrite', s => s.clear()); return all || []; }
+  };
+})();
+
+/* ================= 保存先：お試しモード ================= */
+const LocalStore = {
+  name: 'local', canOcr: false,
+  async loadIndex() { return (await idb.get('local:index')) || { version: 1, items: [] }; },
+  async updateIndex(fn) { const idx = await this.loadIndex(); fn(idx); idx.savedAt = new Date().toISOString(); await idb.set('local:index', idx); return idx; },
+  async putFile(blob) { const id = 'l_' + uid(); await idb.set('file:' + id, blob); return id; },
+  async getFile(id) { const b = await idb.get('file:' + id); if (!b) throw new Error('画像が見つかりません'); return b; },
+  async removeFile(id) { await idb.del('file:' + id); }
+};
+
+/* ================= 保存先：Googleドライブ ================= */
+function multipart(meta, blob) {
+  const b = 'scrapbook' + uid();
+  const body = new Blob([
+    `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`, JSON.stringify(meta),
+    `\r\n--${b}\r\nContent-Type: ${blob.type || 'application/octet-stream'}\r\n\r\n`, blob, `\r\n--${b}--`
+  ]);
+  return { body, type: `multipart/related; boundary=${b}` };
+}
+const Drive = {
+  name: 'drive', canOcr: true, token: null, exp: 0, client: null, cb: null, folderId: null, thumbsId: null, indexId: null,
+  loadToken() { try { const t = JSON.parse(localStorage.getItem('gtoken') || 'null'); if (t && t.exp > Date.now() + 60000) { this.token = t.token; this.exp = t.exp; } } catch {} },
+  hasToken() { return !!this.token && this.exp > Date.now() + 60000; },
+  initClient() {
+    if (this._init) return this._init;
+    return this._init = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+      s.onload = () => {
+        this.client = google.accounts.oauth2.initTokenClient({
+          client_id: CONFIG.CLIENT_ID, scope: SCOPE,
+          callback: r => this.cb && this.cb(r), error_callback: e => this.cb && this.cb({ error: e.type || 'error' })
+        });
+        res();
+      };
+      s.onerror = () => { this._init = null; rej(new Error('Googleのログイン部品を読み込めませんでした')); };
+      document.head.appendChild(s);
+    });
+  },
+  async requestToken() {
+    await this.initClient();
+    return new Promise((res, rej) => {
+      this.cb = r => {
+        this.cb = null;
+        if (r.error) return rej(new Error(r.error === 'popup_failed_to_open' ? 'ログインの画面を開けませんでした' : r.error));
+        this.token = r.access_token; this.exp = Date.now() + r.expires_in * 1000;
+        try { localStorage.setItem('gtoken', JSON.stringify({ token: this.token, exp: this.exp })); } catch {}
+        res();
+      };
+      this.client.requestAccessToken({ prompt: '' });
+    });
+  },
+  async api(url, opts = {}, retry = true) {
+    if (!this.hasToken()) await this.requestToken();
+    const res = await fetch('https://www.googleapis.com/' + url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + this.token } });
+    if (res.status === 401 && retry) { this.token = null; return this.api(url, opts, false); }
+    if (!res.ok) {
+      let msg = String(res.status);
+      try { const j = await res.json(); if (j.error && j.error.message) msg += ' ' + j.error.message; } catch {}
+      throw new Error('Googleドライブとの通信に失敗しました（' + msg + '）');
+    }
+    return res;
+  },
+  async findOne(q) {
+    const r = await this.api('drive/v3/files?' + new URLSearchParams({ q, fields: 'files(id)', spaces: 'drive', pageSize: '5' }));
+    const j = await r.json(); return j.files && j.files[0] ? j.files[0].id : null;
+  },
+  async createFolder(name, parent, kind) {
+    const r = await this.api('drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: parent ? [parent] : undefined, appProperties: { scrapbook: kind } }) });
+    return (await r.json()).id;
+  },
+  async upload(meta, blob, query = '') {
+    const { body, type } = multipart(meta, blob);
+    const r = await this.api('upload/drive/v3/files?uploadType=multipart&fields=id' + query, { method: 'POST', headers: { 'Content-Type': type }, body });
+    return (await r.json()).id;
+  },
+  async ready() {
+    if (this.indexId) return;
+    const k = v => `appProperties has { key='scrapbook' and value='${v}' } and trashed=false`;
+    this.folderId = await this.findOne(k('root') + " and mimeType='application/vnd.google-apps.folder'")
+      || await this.createFolder(CONFIG.FOLDER_NAME, null, 'root');
+    this.thumbsId = await this.findOne(k('thumbs') + ` and '${this.folderId}' in parents`)
+      || await this.createFolder('_一覧用の小さい画像', this.folderId, 'thumbs');
+    this.indexId = await this.findOne(k('index') + ` and '${this.folderId}' in parents`)
+      || await this.upload({ name: 'scrapbook-index.json', parents: [this.folderId], appProperties: { scrapbook: 'index' }, mimeType: 'application/json' },
+           new Blob([JSON.stringify({ version: 1, items: [] })], { type: 'application/json' }));
+  },
+  async loadIndex() {
+    await this.ready();
+    const r = await this.api(`drive/v3/files/${this.indexId}?alt=media`);
+    const j = await r.json(); if (!Array.isArray(j.items)) j.items = []; return j;
+  },
+  // 保存の直前に最新の一覧を読み直してから書き込む（別の端末での追加を消さないため）
+  async updateIndex(fn) {
+    const idx = await this.loadIndex(); fn(idx); idx.savedAt = new Date().toISOString();
+    await this.api(`upload/drive/v3/files/${this.indexId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(idx) });
+    return idx;
+  },
+  async putFile(blob, name, kind) {
+    await this.ready();
+    return this.upload({ name, parents: [kind === 'thumb' ? this.thumbsId : this.folderId], appProperties: { scrapbook: kind } }, blob);
+  },
+  async getFile(id) { const r = await this.api(`drive/v3/files/${id}?alt=media`); return r.blob(); },
+  // 削除はゴミ箱へ移すだけ（30日以内ならドライブで戻せる）
+  async removeFile(id) {
+    await this.api(`drive/v3/files/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+  },
+  // 文字の読み取り：画像をGoogleドキュメントに変換させ（ドライブの文字認識）、文字だけ取り出して一時ファイルを消す
+  async ocr(blob) {
+    await this.ready();
+    const id = await this.upload({ name: '読み取り用の一時ファイル', mimeType: 'application/vnd.google-apps.document', parents: [this.folderId] }, blob, '&ocrLanguage=ja');
+    try {
+      const r = await this.api(`drive/v3/files/${id}/export?mimeType=text/plain`);
+      return (await r.text()).replace(/^﻿/, '').replace(/\r\n/g, '\n').trim().replace(/^_{3,}\s*/, '').trim();
+    } finally {
+      this.api(`drive/v3/files/${id}`, { method: 'DELETE' }).catch(() => {});
+    }
+  }
+};
+
+/* ================= 状態 ================= */
+const S = { store: null, index: { items: [] }, q: '', tag: '', sort: 'pub', thumbs: new Map(), fulls: new Map(), form: null, pendingNew: null };
+const items = () => S.index.items || [];
+const cacheIndex = () => { if (S.store === Drive) idb.set('cache:index', S.index).catch(() => {}); };
+
+async function thumbURL(id) {
+  if (S.thumbs.has(id)) return S.thumbs.get(id);
+  let blob = S.store === Drive ? await idb.get('thumb:' + id).catch(() => null) : null;
+  if (!blob) { blob = await S.store.getFile(id); if (S.store === Drive) idb.set('thumb:' + id, blob).catch(() => {}); }
+  const u = URL.createObjectURL(blob); S.thumbs.set(id, u); return u;
+}
+async function fullURL(id) {
+  if (S.fulls.has(id)) return S.fulls.get(id);
+  const u = URL.createObjectURL(await S.store.getFile(id));
+  S.fulls.set(id, u);
+  if (S.fulls.size > 12) { const [k, v] = S.fulls.entries().next().value; URL.revokeObjectURL(v); S.fulls.delete(k); }
+  return u;
+}
+function hydrateThumbs(root) {
+  $$('img[data-thumb]', root).forEach(async img => {
+    try { img.src = await thumbURL(img.dataset.thumb); } catch { img.alt = '（画像を読み込めません）'; }
+  });
+}
+
+/* ================= 画面の切り替え ================= */
+function route() {
+  const [, a, b] = (location.hash.slice(1) || '/').split('/');
+  if (!S.store) return renderLogin();
+  if (a === 'item' && b) return renderDetail(b);
+  if (a === 'new') return renderForm(null);
+  if (a === 'edit' && b) return renderForm(b);
+  renderList();
+}
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
+const onListOrDetail = () => { const a = (location.hash.slice(1) || '/').split('/')[1]; return !a || a === 'item'; };
+
+/* ---------- 一覧 ---------- */
+function tagCounts() {
+  const m = new Map(); items().forEach(i => (i.tags || []).forEach(t => m.set(t, (m.get(t) || 0) + 1)));
+  return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
+}
+function matches(i) {
+  if (S.tag && !(i.tags || []).includes(S.tag)) return false;
+  const terms = norm(S.q).split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const hay = norm([i.title, i.source, i.page, i.memo, i.ocrText, i.url, i.pubDate, fmtDate(i.pubDate), ...(i.tags || [])].join('\n'));
+  return terms.every(t => hay.includes(t));
+}
+function sorted(list) {
+  const key = i => (i.pubDate || i.createdAt.slice(0, 10)) + i.createdAt;
+  if (S.sort === 'added') return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (S.sort === 'pubOld') return list.sort((a, b) => key(a).localeCompare(key(b)));
+  return list.sort((a, b) => key(b).localeCompare(key(a)));
+}
+function card(i) {
+  const im = (i.images || [])[0];
+  return `<a class="card" href="#/item/${esc(i.id)}">
+    <div class="thumb">${im ? `<img data-thumb="${esc(im.thumbId)}" alt="">` : `<div class="noimg">${i.url ? 'ウェブの記事' : '画像なし'}</div>`}
+      ${(i.images || []).length > 1 ? `<span class="pages-n">${i.images.length}枚</span>` : ''}</div>
+    <div class="meta"><div class="title">${esc(i.title) || '（無題）'}</div>
+      <div class="sub">${esc([i.source, fmtDate(i.pubDate)].filter(Boolean).join('　'))}</div>
+      ${(i.tags || []).length ? `<div class="tags">${i.tags.slice(0, 4).map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}</div></a>`;
+}
+function renderList() {
+  const tags = tagCounts();
+  view.innerHTML = `
+    <div class="search"><input id="q" type="search" enterkeyhint="search" placeholder="言葉でさがす（本文・タイトル・メモ・タグ）" value="${esc(S.q)}"></div>
+    <div class="row">
+      <select id="sort" aria-label="並べ方">
+        <option value="pub">掲載日が新しい順</option><option value="pubOld">掲載日が古い順</option><option value="added">追加した順</option>
+      </select><span class="count" id="count"></span></div>
+    ${tags.length ? `<div class="chips">${tags.map(([t, n]) => `<button class="chip ${S.tag === t ? 'on' : ''}" data-tag="${esc(t)}">${esc(t)} <small>${n}</small></button>`).join('')}</div>` : ''}
+    <section class="grid" id="grid"></section>
+    <a class="fab" href="#/new" aria-label="スクラップを追加">＋</a>`;
+  $('#sort').value = S.sort;
+  $('#q').addEventListener('input', e => { S.q = e.target.value; renderGrid(); });
+  $('#sort').addEventListener('change', e => { S.sort = e.target.value; renderGrid(); });
+  $$('.chip[data-tag]').forEach(b => b.addEventListener('click', () => { S.tag = S.tag === b.dataset.tag ? '' : b.dataset.tag; renderList(); }));
+  renderGrid();
+}
+function renderGrid() {
+  const list = sorted(items().filter(matches));
+  $('#count').textContent = `${list.length}件` + (list.length !== items().length ? ` ／ 全${items().length}件` : '');
+  const g = $('#grid');
+  g.innerHTML = list.map(card).join('') || `<p class="empty" style="grid-column:1/-1">${items().length ? '見つかりませんでした。' : 'まだスクラップがありません。<br>右下の「＋」から追加してください。'}</p>`;
+  hydrateThumbs(g);
+}
+
+/* ---------- 1件の表示 ---------- */
+function renderDetail(id) {
+  const it = items().find(i => i.id === id);
+  if (!it) { view.innerHTML = `<nav class="crumbs"><a href="#/">← 一覧へ</a></nav><p class="empty">見つかりませんでした。</p>`; return; }
+  const url = safeUrl(it.url);
+  view.innerHTML = `<article class="detail">
+    <nav class="crumbs"><a href="#/">← 一覧へ</a></nav>
+    <h1>${esc(it.title) || '（無題）'}</h1>
+    <p class="sub">${esc([it.source, fmtDate(it.pubDate), it.page].filter(Boolean).join('　'))}</p>
+    ${url ? `<p style="word-break:break-all;margin:4px 0"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></p>` : ''}
+    ${(it.tags || []).length ? `<div class="tags">${it.tags.map(t => `<button class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+    ${it.memo ? `<div class="memo"><h2>メモ</h2>${esc(it.memo)}</div>` : ''}
+    ${(it.images || []).length ? `<div class="images">${it.images.map((im, k) => `<button class="imgbtn" data-full="${esc(im.fileId)}"><img data-thumb="${esc(im.thumbId)}" alt="${k + 1}枚目"></button>`).join('')}</div>` : ''}
+    <details class="ocr"><summary>読み取った文字${it.ocrText ? `（${it.ocrText.length.toLocaleString()}字）` : '（なし）'}</summary>
+      ${it.ocrText ? `<pre>${esc(it.ocrText)}</pre>` : '<p class="hint">まだ読み取っていません。</p>'}
+      <div class="actions" style="margin:8px 0 0">
+        ${it.ocrText ? '<button class="btn" id="copyOcr">文字をコピー</button>' : ''}
+        ${S.store.canOcr && (it.images || []).length ? `<button class="btn" id="reOcr">${it.ocrText ? '読み取り直す' : '文字を読み取る'}</button>` : ''}
+      </div></details>
+    <div class="actions"><a class="btn" href="#/edit/${esc(it.id)}">編集する</a><button class="btn danger" id="del">削除する</button></div>
+    <p class="stamp">追加：${fmtStamp(it.createdAt)}　更新：${fmtStamp(it.updatedAt)}</p>
+  </article>`;
+  hydrateThumbs(view);
+  $$('.imgbtn', view).forEach(btn => {
+    const img = $('img', btn);
+    fullURL(btn.dataset.full).then(u => { img.src = u; }).catch(() => {});
+    btn.addEventListener('click', () => openViewer(btn.dataset.full));
+  });
+  $$('.chip[data-tag]', view).forEach(b => b.addEventListener('click', () => { S.tag = b.dataset.tag; S.q = ''; location.hash = '#/'; }));
+  const copy = $('#copyOcr');
+  if (copy) copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(it.ocrText); toast('コピーしました'); } catch { toast('コピーできませんでした'); } });
+  const re = $('#reOcr');
+  if (re) re.addEventListener('click', () => reOcr(it));
+  $('#del').addEventListener('click', () => removeItem(it));
+}
+function openViewer(fileId) {
+  const m = document.createElement('div'); m.className = 'modal viewer';
+  m.innerHTML = `<button class="close">✕ 閉じる</button><img alt="記事の画像">`;
+  document.body.appendChild(m);
+  const img = $('img', m);
+  fullURL(fileId).then(u => img.src = u).catch(() => toast('画像を読み込めませんでした'));
+  img.addEventListener('click', () => img.classList.toggle('actual'));
+  $('.close', m).addEventListener('click', () => m.remove());
+}
+async function reOcr(it) {
+  busy('文字を読み取っています…');
+  try {
+    const texts = [];
+    for (let k = 0; k < it.images.length; k++) {
+      busy(`文字を読み取っています（${k + 1}/${it.images.length}）`);
+      texts.push(await S.store.ocr(await S.store.getFile(it.images[k].fileId)));
+    }
+    const text = texts.filter(Boolean).join('\n\n――――\n\n');
+    S.index = await S.store.updateIndex(idx => { const r = idx.items.find(x => x.id === it.id); if (r) { r.ocrText = text; r.updatedAt = new Date().toISOString(); } });
+    cacheIndex(); idle(); toast(text ? '読み取りました' : '文字が見つかりませんでした'); renderDetail(it.id);
+  } catch (e) { idle(); toast('読み取れませんでした：' + e.message, 6000); }
+}
+async function removeItem(it) {
+  const where = S.store === Drive ? '画像はGoogleドライブのゴミ箱に移ります（30日以内ならドライブから戻せます）。' : 'この端末から完全に消えます。';
+  if (!confirm(`「${it.title || '（無題）'}」を削除しますか？\n${where}`)) return;
+  busy('削除しています…');
+  try {
+    S.index = await S.store.updateIndex(idx => { idx.items = idx.items.filter(x => x.id !== it.id); });
+    cacheIndex();
+    for (const im of it.images || []) { S.store.removeFile(im.fileId).catch(() => {}); S.store.removeFile(im.thumbId).catch(() => {}); }
+    idle(); toast('削除しました'); location.hash = '#/';
+  } catch (e) { idle(); toast('削除できませんでした：' + e.message, 6000); }
+}
+
+/* ---------- 画像の回転・切り抜き ---------- */
+function rotDims(pg) { const b = pg.bitmap; return pg.rot % 2 ? [b.height, b.width] : [b.width, b.height]; }
+function drawRot(ctx, src, rot, W, H) {
+  ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(rot * Math.PI / 2);
+  const dw = rot % 2 ? H : W, dh = rot % 2 ? W : H;
+  ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh); ctx.restore();
+}
+function renderRegion(pg, maxSide) {
+  const [rw, rh] = rotDims(pg); const c = pg.crop || { x: 0, y: 0, w: 1, h: 1 };
+  const sx = c.x * rw, sy = c.y * rh, sw = Math.max(1, c.w * rw), sh = Math.max(1, c.h * rh);
+  const k = Math.min(1, maxSide / Math.max(sw, sh));
+  const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(sw * k)); cv.height = Math.max(1, Math.round(sh * k));
+  const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.imageSmoothingQuality = 'high'; ctx.scale(k, k); ctx.translate(-sx, -sy); drawRot(ctx, pg.bitmap, pg.rot, rw, rh);
+  return cv;
+}
+const toBlob = (cv, q) => new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('画像を作れませんでした')), 'image/jpeg', q));
+async function exportPage(pg) {
+  const full = renderRegion(pg, CONFIG.MAX_SIDE);
+  const k = Math.min(1, CONFIG.THUMB_SIDE / Math.max(full.width, full.height));
+  const th = document.createElement('canvas'); th.width = Math.round(full.width * k); th.height = Math.round(full.height * k);
+  const tctx = th.getContext('2d'); tctx.imageSmoothingQuality = 'high'; tctx.drawImage(full, 0, 0, th.width, th.height);
+  return { full: await toBlob(full, CONFIG.JPEG_Q), thumb: await toBlob(th, CONFIG.THUMB_Q) };
+}
+function openEditor(pg, onDone) {
+  let rot = pg.rot, crop = pg.crop ? { ...pg.crop } : null, drag = null, W = 0, H = 0, base = null;
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="ed-bar"><button data-a="rl">⟲ 左に回す</button><button data-a="rr">⟳ 右に回す</button><button data-a="clear">切り抜きをやめる</button></div>
+    <div class="ed-stage"><canvas></canvas></div>
+    <p class="hint">指でなぞると、残したい範囲を選べます。枠の中をなぞると移動、角をなぞると大きさが変わります。</p>
+    <div class="ed-bar" style="padding-bottom:max(10px,env(safe-area-inset-bottom))"><button data-a="cancel">やめる</button><button data-a="ok" class="primary">決定</button></div>`;
+  document.body.appendChild(m);
+  const stage = $('.ed-stage', m), cv = $('canvas', m), ctx = cv.getContext('2d');
+  function layout() {
+    const tmp = { bitmap: pg.bitmap, rot }; const [rw, rh] = rotDims(tmp);
+    const s = Math.min((stage.clientWidth - 8) / rw, (stage.clientHeight - 8) / rh);
+    W = Math.max(1, Math.round(rw * s)); H = Math.max(1, Math.round(rh * s));
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    base = document.createElement('canvas'); base.width = cv.width; base.height = cv.height;
+    const bctx = base.getContext('2d'); bctx.imageSmoothingQuality = 'high'; drawRot(bctx, pg.bitmap, rot, base.width, base.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); draw();
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H); ctx.drawImage(base, 0, 0, W, H);
+    if (!crop) return;
+    const x = crop.x * W, y = crop.y * H, w = crop.w * W, h = crop.h * H;
+    ctx.fillStyle = 'rgba(0,0,0,.55)';
+    ctx.fillRect(0, 0, W, y); ctx.fillRect(0, y + h, W, H - y - h); ctx.fillRect(0, y, x, h); ctx.fillRect(x + w, y, W - x - w, h);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h); ctx.fillStyle = '#fff';
+    for (const [cx, cy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) ctx.fillRect(cx - 7, cy - 7, 14, 14);
+  }
+  const pos = e => { const r = cv.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) }; };
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId); const p = pos(e);
+    if (crop) {
+      const cs = [[crop.x, crop.y], [crop.x + crop.w, crop.y], [crop.x, crop.y + crop.h], [crop.x + crop.w, crop.y + crop.h]];
+      for (let i = 0; i < 4; i++) if (Math.hypot((cs[i][0] - p.x) * W, (cs[i][1] - p.y) * H) < 30) { drag = { mode: 'new', ax: cs[3 - i][0], ay: cs[3 - i][1] }; return; }
+      if (p.x > crop.x && p.x < crop.x + crop.w && p.y > crop.y && p.y < crop.y + crop.h) { drag = { mode: 'move', dx: p.x - crop.x, dy: p.y - crop.y }; return; }
+    }
+    drag = { mode: 'new', ax: p.x, ay: p.y }; crop = { x: p.x, y: p.y, w: 0, h: 0 }; draw();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return; const p = pos(e);
+    if (drag.mode === 'new') crop = { x: Math.min(drag.ax, p.x), y: Math.min(drag.ay, p.y), w: Math.abs(p.x - drag.ax), h: Math.abs(p.y - drag.ay) };
+    else { crop.x = clamp(p.x - drag.dx, 0, 1 - crop.w); crop.y = clamp(p.y - drag.dy, 0, 1 - crop.h); }
+    draw();
+  });
+  const up = () => { drag = null; if (crop && (crop.w * W < 20 || crop.h * H < 20)) crop = null; draw(); };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  const onResize = () => layout(); window.addEventListener('resize', onResize);
+  const close = () => { window.removeEventListener('resize', onResize); m.remove(); };
+  m.addEventListener('click', e => {
+    const a = e.target.dataset && e.target.dataset.a; if (!a) return;
+    if (a === 'rl' || a === 'rr') { rot = (rot + (a === 'rr' ? 1 : 3)) % 4; crop = null; layout(); }
+    if (a === 'clear') { crop = null; draw(); }
+    if (a === 'cancel') close();
+    if (a === 'ok') { pg.rot = rot; pg.crop = crop; close(); onDone(); }
+  });
+  requestAnimationFrame(layout);
+}
+
+/* ---------- 追加・編集 ---------- */
+async function filesToPages(files) {
+  const pages = [];
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    try { pages.push({ kind: 'new', bitmap: await createImageBitmap(f), rot: 0, crop: null }); }
+    catch { toast('読み込めない画像がありました：' + (f.name || '')); }
+  }
+  return pages;
+}
+function renderForm(id) {
+  const it = id ? items().find(i => i.id === id) : null;
+  if (id && !it) { view.innerHTML = `<p class="empty">見つかりませんでした。</p>`; return; }
+  const pending = S.pendingNew; S.pendingNew = null;
+  const F = S.form = { id: it ? it.id : null, pages: it ? (it.images || []).map(im => ({ kind: 'old', ...im })) : (pending ? pending.pages : []), removed: [] };
+  const v = it || (pending && pending.fields) || {};
+  const sources = [...new Set(items().map(i => i.source).filter(Boolean))];
+  const ocrNote = it ? '新しく追加した写真の文字を読み取って、検索できるようにする' : '写真の文字を読み取って、検索できるようにする（少し時間がかかります）';
+  view.innerHTML = `<form class="form" id="f" autocomplete="off">
+    <nav class="crumbs"><a href="${it ? '#/item/' + esc(it.id) : '#/'}">← もどる</a></nav>
+    <h1>${it ? 'スクラップを編集' : 'スクラップを追加'}</h1>
+    <section class="pages-box"><div class="pages" id="pages"></div>
+      <div class="pick"><button type="button" class="btn" id="btnCam">📷 カメラで撮る</button><button type="button" class="btn" id="btnFiles">🖼 写真・スクショを選ぶ</button></div>
+      <p class="hint">長い記事は何枚でも追加できます。追加した画像をタップすると、回転・切り抜きができます。</p></section>
+    <label>タイトル（見出し）<input name="title" value="${esc(v.title)}" placeholder="例：市立病院、病床を124床に"></label>
+    <div class="two">
+      <label>出典<input name="source" list="dl-source" value="${esc(v.source)}" placeholder="例：山陰中央新報"></label>
+      <label>掲載日<input name="pubDate" type="date" value="${esc(v.pubDate || today())}"></label>
+    </div>
+    <label>面・ページ（任意）<input name="page" value="${esc(v.page)}" placeholder="例：地域面、3面"></label>
+    <label>URL（ウェブの記事なら）<input name="url" type="url" inputmode="url" value="${esc(v.url)}" placeholder="https://"></label>
+    <label>タグ（スペースか「、」で区切る）<input name="tags" id="tagsIn" value="${esc((v.tags || []).join(' '))}" placeholder="例：介護保険 市立病院"></label>
+    <div class="suggest" id="suggest"></div>
+    <label>メモ（なぜ気になったか、使い道など）<textarea name="memo" rows="4">${esc(v.memo)}</textarea></label>
+    ${S.store.canOcr ? `<label class="check"><input type="checkbox" name="ocr" checked> ${ocrNote}</label>`
+      : `<p class="hint">お試しモードでは、文字の読み取りは使えません（Googleドライブにつなぐと使えます）。</p>`}
+    ${it ? `<label>読み取った文字（直せます）<textarea name="ocrText" rows="6">${esc(it.ocrText)}</textarea></label>` : ''}
+    <div class="actions"><button class="btn primary" type="submit" style="min-width:160px">保存する</button></div>
+  </form>
+  <datalist id="dl-source">${sources.map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
+  renderPages(); renderSuggest();
+  $('#tagsIn').addEventListener('input', renderSuggest);
+  $('#btnCam').addEventListener('click', () => { const i = $('#pickCamera'); i.value = ''; i.click(); });
+  $('#btnFiles').addEventListener('click', () => { const i = $('#pickFiles'); i.value = ''; i.click(); });
+  $('#f').addEventListener('submit', e => { e.preventDefault(); saveForm(it); });
+}
+async function onPick(e) {
+  if (!S.form || !$('#pages')) return;
+  const pages = await filesToPages([...e.target.files]);
+  S.form.pages.push(...pages); renderPages();
+}
+$('#pickCamera').addEventListener('change', onPick);
+$('#pickFiles').addEventListener('change', onPick);
+
+function renderSuggest() {
+  const box = $('#suggest'); if (!box) return;
+  const cur = parseTags($('#tagsIn').value);
+  const list = tagCounts().map(([t]) => t).filter(t => !cur.includes(t)).slice(0, 14);
+  box.innerHTML = list.map(t => `<button type="button" class="chip" data-t="${esc(t)}">＋${esc(t)}</button>`).join('');
+  $$('button', box).forEach(b => b.addEventListener('click', () => {
+    const inp = $('#tagsIn'); inp.value = (inp.value.trim() ? inp.value.trim() + ' ' : '') + b.dataset.t; renderSuggest();
+  }));
+}
+function renderPages() {
+  const F = S.form, box = $('#pages'); if (!box) return;
+  box.innerHTML = '';
+  if (!F.pages.length) { box.innerHTML = '<p class="hint" style="margin:0">まだ画像がありません。</p>'; return; }
+  F.pages.forEach((pg, k) => {
+    const d = document.createElement('div'); d.className = 'pg';
+    d.innerHTML = `<div class="pg-img"></div><div class="pg-bar"><span>${k + 1}</span>
+      <button type="button" data-a="up" ${k ? '' : 'disabled'} aria-label="前へ">↑</button>
+      <button type="button" data-a="down" ${k < F.pages.length - 1 ? '' : 'disabled'} aria-label="後ろへ">↓</button>
+      <button type="button" data-a="rm" aria-label="この画像を外す">✕</button></div>`;
+    const holder = $('.pg-img', d);
+    if (pg.kind === 'new') {
+      holder.appendChild(renderRegion(pg, 340)); holder.classList.add('editable'); holder.title = 'タップで回転・切り抜き';
+      holder.addEventListener('click', () => openEditor(pg, renderPages));
+    } else {
+      const im = new Image(); im.alt = ''; holder.appendChild(im); thumbURL(pg.thumbId).then(u => im.src = u).catch(() => {});
+    }
+    d.addEventListener('click', e => {
+      const a = e.target.dataset.a; if (!a) return;
+      if (a === 'up') [F.pages[k - 1], F.pages[k]] = [F.pages[k], F.pages[k - 1]];
+      if (a === 'down') [F.pages[k + 1], F.pages[k]] = [F.pages[k], F.pages[k + 1]];
+      if (a === 'rm') { const [r] = F.pages.splice(k, 1); if (r.kind === 'old') F.removed.push(r); }
+      renderPages();
+    });
+    box.appendChild(d);
+  });
+}
+async function saveForm(it) {
+  const F = S.form, fd = new FormData($('#f'));
+  const fields = {
+    title: (fd.get('title') || '').trim(), source: (fd.get('source') || '').trim(), pubDate: fd.get('pubDate') || '',
+    page: (fd.get('page') || '').trim(), url: (fd.get('url') || '').trim(), tags: parseTags(fd.get('tags')), memo: (fd.get('memo') || '').trim()
+  };
+  if (!F.pages.length && !fields.title && !fields.url) { toast('画像か、タイトル・URLを入れてください'); return; }
+  const doOcr = S.store.canOcr && fd.get('ocr') === 'on';
+  const baseName = `${fields.pubDate || today()}_${safeName(fields.title)}`;
+  busy('保存しています…');
+  try {
+    if (S.store === Drive) await Drive.ready();
+    const images = [], texts = []; let ocrFailed = false;
+    for (let k = 0; k < F.pages.length; k++) {
+      const pg = F.pages[k];
+      if (pg.kind === 'old') { images.push({ fileId: pg.fileId, thumbId: pg.thumbId }); continue; }
+      busy(`画像を保存しています（${k + 1}/${F.pages.length}）`);
+      const { full, thumb } = await exportPage(pg);
+      const fileId = await S.store.putFile(full, `${baseName}_${k + 1}.jpg`, 'image');
+      const thumbId = await S.store.putFile(thumb, `${baseName}_${k + 1}_小.jpg`, 'thumb');
+      images.push({ fileId, thumbId });
+      if (doOcr) {
+        busy(`文字を読み取っています（${k + 1}/${F.pages.length}）`);
+        try { texts.push(await S.store.ocr(full)); } catch { ocrFailed = true; }
+      }
+    }
+    busy('一覧を更新しています…');
+    const now = new Date().toISOString(), id = F.id || uid();
+    let ocrText = it ? String(fd.get('ocrText') || '').trim() : '';
+    if (texts.length) ocrText = [ocrText, ...texts].filter(Boolean).join('\n\n――――\n\n');
+    S.index = await S.store.updateIndex(idx => {
+      const i = idx.items.findIndex(x => x.id === id);
+      const prev = i >= 0 ? idx.items[i] : { id, createdAt: now };
+      const rec = { ...prev, ...fields, images, ocrText, updatedAt: now };
+      if (i >= 0) idx.items[i] = rec; else idx.items.push(rec);
+    });
+    cacheIndex();
+    for (const r of F.removed) { S.store.removeFile(r.fileId).catch(() => {}); S.store.removeFile(r.thumbId).catch(() => {}); }
+    F.pages.forEach(pg => pg.bitmap && pg.bitmap.close && pg.bitmap.close());
+    S.form = null; idle();
+    toast(ocrFailed ? '保存しました（文字の読み取りは一部できませんでした。あとで「読み取り直す」で試せます）' : '保存しました', ocrFailed ? 6000 : 2800);
+    location.hash = '#/item/' + id;
+  } catch (e) {
+    idle(); toast('保存できませんでした：' + e.message, 7000);
+  }
+}
+
+/* ---------- ログイン ---------- */
+function renderLogin(msg) {
+  $('#syncBtn').hidden = true;
+  view.innerHTML = `<section class="login"><h1>スクラップ帳</h1>
+    <p>新聞記事の写真やウェブのスクショを集めて、あとから言葉でさがせるようにするアプリです。</p>
+    <p>保存先は、あなたのGoogleドライブの「${esc(CONFIG.FOLDER_NAME)}」フォルダです。このアプリが作ったファイル以外は見ません。</p>
+    ${msg ? `<p class="warn">${esc(msg)}</p>` : ''}
+    <button class="btn primary" id="login">Googleでログイン</button></section>`;
+  $('#login').addEventListener('click', async () => {
+    try { await Drive.requestToken(); await startDrive(); }
+    catch (e) { renderLogin('ログインできませんでした（' + e.message + '）'); }
+  });
+}
+async function startDrive() {
+  S.store = Drive; $('#syncBtn').hidden = false;
+  route();
+  await refresh(false);
+}
+async function refresh(showToast) {
+  try {
+    S.index = await S.store.loadIndex(); cacheIndex();
+    if (onListOrDetail()) route();
+    if (showToast) toast('最新の状態にしました');
+  } catch (e) { toast('読み込めませんでした：' + e.message, 6000); }
+}
+$('#syncBtn').addEventListener('click', () => refresh(true));
+
+/* ---------- ほかのアプリから「共有」で送られた画像 ---------- */
+async function takeShared() {
+  if (!new URLSearchParams(location.search).has('shared')) return;
+  history.replaceState(null, '', location.pathname + '#/new');
+  const entries = await idb.takeShared().catch(() => []);
+  const files = [], f = { pubDate: today() };
+  for (const en of entries) {
+    files.push(...(en.files || []));
+    const url = en.url || ((en.text || '').match(/https?:\/\/\S+/) || [])[0];
+    if (url && !f.url) f.url = url;
+    if (en.title && !f.title) f.title = en.title;
+    if (!f.title && en.text && !/^https?:\/\//.test(en.text.trim())) f.title = en.text.replace(/https?:\/\/\S+/g, '').trim().slice(0, 80);
+  }
+  S.pendingNew = { pages: await filesToPages(files), fields: f };
+}
+
+/* ---------- 起動 ---------- */
+async function init() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  await takeShared();
+  if (!CONFIG.CLIENT_ID) {
+    S.store = LocalStore; $('#modeBadge').hidden = false;
+    S.index = await LocalStore.loadIndex();
+    route(); return;
+  }
+  Drive.loadToken();
+  const cached = await idb.get('cache:index').catch(() => null);
+  if (cached) S.index = cached;
+  if (Drive.hasToken()) { await startDrive(); }
+  else { renderLogin(); Drive.initClient().catch(() => {}); }
+}
+init();
+</script>
+</body>
+</html>
