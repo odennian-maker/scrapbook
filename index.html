@@ -20,6 +20,7 @@
     --shadow:0 1px 2px rgba(0,0,0,.3); }
 }
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;font-size:16px;line-height:1.6;-webkit-text-size-adjust:100%}
 a{color:var(--accent)}
@@ -143,6 +144,7 @@ const CONFIG = {
   // 空のままだと「お試しモード」（この端末のブラウザの中だけに保存）で動きます。
   CLIENT_ID: '865631628155-7qq5vsetvslc2rnnpjdb5c34sapshsch.apps.googleusercontent.com',
   FOLDER_NAME: 'スクラップ帳',   // Googleドライブに作るフォルダの名前
+  SOURCES: ['山陰中央新報', '産経新聞'], // 出典のプルダウンに最初から出す新聞
   MAX_SIDE: 2400, JPEG_Q: 0.88,  // 保存する画像の長い辺（px）と画質
   THUMB_SIDE: 400, THUMB_Q: 0.72 // 一覧用の小さい画像
 };
@@ -569,7 +571,7 @@ function renderForm(id) {
   const pending = S.pendingNew; S.pendingNew = null;
   const F = S.form = { id: it ? it.id : null, pages: it ? (it.images || []).map(im => ({ kind: 'old', ...im })) : (pending ? pending.pages : []), removed: [] };
   const v = it || (pending && pending.fields) || {};
-  const sources = [...new Set(items().map(i => i.source).filter(Boolean))];
+  const sources = [...new Set([...CONFIG.SOURCES, ...items().map(i => i.source).filter(Boolean), v.source].filter(Boolean))];
   const ocrNote = it ? '新しく追加した写真の文字を読み取って、検索できるようにする' : '写真の文字を読み取って、検索できるようにする（少し時間がかかります）';
   view.innerHTML = `<form class="form" id="f" autocomplete="off">
     <nav class="crumbs"><a href="${it ? '#/item/' + esc(it.id) : '#/'}">← もどる</a></nav>
@@ -580,9 +582,13 @@ function renderForm(id) {
       <p class="hint">長い記事は何枚でも追加できます。追加した画像をタップすると、回転・切り抜きができます。</p></section>
     <label>タイトル（見出し）<input name="title" value="${esc(v.title)}" placeholder="例：市立病院、病床を124床に"></label>
     <div class="two">
-      <label>出典<input name="source" list="dl-source" value="${esc(v.source)}" placeholder="例：山陰中央新報"></label>
+      <label>出典<select name="sourceSel" id="sourceSel">
+        <option value="">（選んでください）</option>
+        ${sources.map(s => `<option value="${esc(s)}" ${s === v.source ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+        <option value="__other">その他（入力する）</option></select></label>
       <label>掲載日<input name="pubDate" type="date" value="${esc(v.pubDate || today())}"></label>
     </div>
+    <label id="sourceOtherBox" hidden>出典の名前<input name="sourceOther" id="sourceOther" placeholder="例：日本経済新聞、Yahoo!ニュース"></label>
     <label>面・ページ（任意）<input name="page" value="${esc(v.page)}" placeholder="例：地域面、3面"></label>
     <label>URL（ウェブの記事なら）<input name="url" type="url" inputmode="url" value="${esc(v.url)}" placeholder="https://"></label>
     <label>タグ（スペースか「、」で区切る）<input name="tags" id="tagsIn" value="${esc((v.tags || []).join(' '))}" placeholder="例：介護保険 市立病院"></label>
@@ -592,8 +598,11 @@ function renderForm(id) {
       : `<p class="hint">お試しモードでは、文字の読み取りは使えません（Googleドライブにつなぐと使えます）。</p>`}
     <label>${it ? '本文・読み取った文字（直せます）' : '本文（記事の文章を貼り付けると、言葉でさがせます。写真の文字は保存のときに読み取って、ここに足します）'}<textarea name="ocrText" id="bodyIn" rows="6">${esc(v.ocrText)}</textarea></label>
     <div class="actions"><button class="btn primary" type="submit" style="min-width:160px">保存する</button></div>
-  </form>
-  <datalist id="dl-source">${sources.map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
+  </form>`;
+  $('#sourceSel').addEventListener('change', e => {
+    const other = e.target.value === '__other';
+    $('#sourceOtherBox').hidden = !other; if (other) $('#sourceOther').focus();
+  });
   renderPages(); renderSuggest();
   $('#tagsIn').addEventListener('input', renderSuggest);
   $('#btnCam').addEventListener('click', () => { const i = $('#pickCamera'); i.value = ''; i.click(); });
@@ -714,7 +723,8 @@ function renderPages() {
 async function saveForm(it) {
   const F = S.form, fd = new FormData($('#f'));
   const fields = {
-    title: (fd.get('title') || '').trim(), source: (fd.get('source') || '').trim(), pubDate: fd.get('pubDate') || '',
+    title: (fd.get('title') || '').trim(),
+    source: (fd.get('sourceSel') === '__other' ? fd.get('sourceOther') || '' : fd.get('sourceSel') || '').trim(), pubDate: fd.get('pubDate') || '',
     page: (fd.get('page') || '').trim(), url: (fd.get('url') || '').trim(), tags: parseTags(fd.get('tags')), memo: (fd.get('memo') || '').trim()
   };
   if (!F.pages.length && !fields.title && !fields.url) { toast('画像か、タイトル・URLを入れてください'); return; }
