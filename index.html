@@ -116,6 +116,9 @@ details.ocr pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;f
 .viewer img{display:block;margin:0 auto;max-width:100%;cursor:zoom-in}
 .viewer img.actual{max-width:none;cursor:zoom-out}
 .viewer .close{position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;z-index:2;min-height:44px;padding:6px 16px;border-radius:10px;border:none;background:rgba(0,0,0,.7);color:#fff;font-size:1rem}
+.pc-only{display:none}
+@media (hover:hover) and (pointer:fine){ .pc-only{display:block} }
+body.dropping::after{content:"ここで離すと追加します";position:fixed;inset:12px;z-index:70;border:4px dashed var(--accent);border-radius:16px;background:rgba(47,93,80,.12);display:grid;place-items:center;font-size:1.4rem;font-weight:700;color:var(--accent);pointer-events:none}
 .login{max-width:520px;margin:40px auto;text-align:center}
 .login h1{font-size:1.6rem}
 .login p{text-align:left}
@@ -394,6 +397,8 @@ function renderGrid() {
   $('#count').textContent = `${list.length}件` + (list.length !== items().length ? ` ／ 全${items().length}件` : '');
   const g = $('#grid');
   g.innerHTML = list.map(card).join('') || `<p class="empty" style="grid-column:1/-1">${items().length ? '見つかりませんでした。' : 'まだスクラップがありません。<br>右下の「＋」から追加してください。'}</p>`;
+  if (matchMedia('(hover:hover) and (pointer:fine)').matches && !S.q && !S.tag)
+    g.insertAdjacentHTML('beforeend', '<p class="hint" style="grid-column:1/-1;text-align:center">PCでは、この画面で Ctrl＋V を押すと、コピーした画像・スクショ・文章・アドレスからすぐにスクラップを作れます。</p>');
   hydrateThumbs(g);
 }
 
@@ -410,7 +415,7 @@ function renderDetail(id) {
     ${(it.tags || []).length ? `<div class="tags">${it.tags.map(t => `<button class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
     ${it.memo ? `<div class="memo"><h2>メモ</h2>${esc(it.memo)}</div>` : ''}
     ${(it.images || []).length ? `<div class="images">${it.images.map((im, k) => `<button class="imgbtn" data-full="${esc(im.fileId)}"><img data-thumb="${esc(im.thumbId)}" alt="${k + 1}枚目"></button>`).join('')}</div>` : ''}
-    <details class="ocr"><summary>読み取った文字${it.ocrText ? `（${it.ocrText.length.toLocaleString()}字）` : '（なし）'}</summary>
+    <details class="ocr"><summary>本文・読み取った文字${it.ocrText ? `（${it.ocrText.length.toLocaleString()}字）` : '（なし）'}</summary>
       ${it.ocrText ? `<pre>${esc(it.ocrText)}</pre>` : '<p class="hint">まだ読み取っていません。</p>'}
       <div class="actions" style="margin:8px 0 0">
         ${it.ocrText ? '<button class="btn" id="copyOcr">文字をコピー</button>' : ''}
@@ -570,7 +575,8 @@ function renderForm(id) {
     <nav class="crumbs"><a href="${it ? '#/item/' + esc(it.id) : '#/'}">← もどる</a></nav>
     <h1>${it ? 'スクラップを編集' : 'スクラップを追加'}</h1>
     <section class="pages-box"><div class="pages" id="pages"></div>
-      <div class="pick"><button type="button" class="btn" id="btnCam">📷 カメラで撮る</button><button type="button" class="btn" id="btnFiles">🖼 写真・スクショを選ぶ</button></div>
+      <div class="pick"><button type="button" class="btn" id="btnCam">📷 カメラで撮る</button><button type="button" class="btn" id="btnFiles">🖼 写真・スクショを選ぶ</button>${navigator.clipboard && navigator.clipboard.read ? '<button type="button" class="btn" id="btnPaste">📋 貼り付け</button>' : ''}</div>
+      <p class="hint pc-only">PCでは、ウェブの画像（右クリック→「画像をコピー」）やスクショ（Windows＋Shift＋S）をコピーして <b>Ctrl＋V</b> で貼り付けられます。記事の文章やアドレスも、コピーして Ctrl＋V で入ります。画像ファイルを引っぱってきても追加できます。</p>
       <p class="hint">長い記事は何枚でも追加できます。追加した画像をタップすると、回転・切り抜きができます。</p></section>
     <label>タイトル（見出し）<input name="title" value="${esc(v.title)}" placeholder="例：市立病院、病床を124床に"></label>
     <div class="two">
@@ -584,7 +590,7 @@ function renderForm(id) {
     <label>メモ（なぜ気になったか、使い道など）<textarea name="memo" rows="4">${esc(v.memo)}</textarea></label>
     ${S.store.canOcr ? `<label class="check"><input type="checkbox" name="ocr" checked> ${ocrNote}</label>`
       : `<p class="hint">お試しモードでは、文字の読み取りは使えません（Googleドライブにつなぐと使えます）。</p>`}
-    ${it ? `<label>読み取った文字（直せます）<textarea name="ocrText" rows="6">${esc(it.ocrText)}</textarea></label>` : ''}
+    <label>${it ? '本文・読み取った文字（直せます）' : '本文（記事の文章を貼り付けると、言葉でさがせます。写真の文字は保存のときに読み取って、ここに足します）'}<textarea name="ocrText" id="bodyIn" rows="6">${esc(v.ocrText)}</textarea></label>
     <div class="actions"><button class="btn primary" type="submit" style="min-width:160px">保存する</button></div>
   </form>
   <datalist id="dl-source">${sources.map(s => `<option value="${esc(s)}">`).join('')}</datalist>`;
@@ -592,6 +598,7 @@ function renderForm(id) {
   $('#tagsIn').addEventListener('input', renderSuggest);
   $('#btnCam').addEventListener('click', () => { const i = $('#pickCamera'); i.value = ''; i.click(); });
   $('#btnFiles').addEventListener('click', () => { const i = $('#pickFiles'); i.value = ''; i.click(); });
+  const bp = $('#btnPaste'); if (bp) bp.addEventListener('click', pasteButton);
   $('#f').addEventListener('submit', e => { e.preventDefault(); saveForm(it); });
 }
 async function onPick(e) {
@@ -601,6 +608,72 @@ async function onPick(e) {
 }
 $('#pickCamera').addEventListener('change', onPick);
 $('#pickFiles').addEventListener('change', onPick);
+
+/* ---------- PC：貼り付け・ドラッグ＆ドロップ ---------- */
+const onForm = () => !!(S.form && $('#pages'));
+async function addOutsideImages(files) {
+  const pages = await filesToPages(files);
+  if (!pages.length) return;
+  if (onForm()) { S.form.pages.push(...pages); renderPages(); toast(`画像を${pages.length}枚追加しました`); return; }
+  S.pendingNew = { pages, fields: { pubDate: today() } };
+  if (location.hash === '#/new') route(); else location.hash = '#/new';
+}
+function addOutsideText(text) {
+  text = String(text || '').trim(); if (!text) return;
+  const isUrl = /^https?:\/\/\S+$/.test(text);
+  if (onForm()) {
+    if (isUrl) { $('[name=url]').value = text; toast('アドレスを入れました'); }
+    else { const b = $('#bodyIn'); b.value = (b.value.trim() ? b.value.trim() + '\n\n' : '') + text; toast('本文に貼り付けました'); }
+    return;
+  }
+  S.pendingNew = { pages: [], fields: isUrl ? { url: text, pubDate: today() } : { ocrText: text, pubDate: today() } };
+  if (location.hash === '#/new') route(); else location.hash = '#/new';
+}
+document.addEventListener('paste', e => {
+  if (!S.store || !e.clipboardData) return;
+  const files = [...e.clipboardData.files].filter(f => f.type.startsWith('image/'));
+  if (files.length) { e.preventDefault(); addOutsideImages(files); return; }
+  // 入力欄の中での文字の貼り付けは、ふつうどおりその欄に入れる
+  if (e.target.closest && e.target.closest('input,textarea,select')) return;
+  const text = e.clipboardData.getData('text/plain');
+  if (text && text.trim()) { e.preventDefault(); addOutsideText(text); }
+});
+async function pasteButton() {
+  try {
+    const list = await navigator.clipboard.read(); const files = []; let text = '';
+    for (const it of list) {
+      const t = it.types.find(x => x.startsWith('image/'));
+      if (t) { const b = await it.getType(t); files.push(new File([b], 'paste.png', { type: b.type })); }
+      else if (it.types.includes('text/plain')) text += await (await it.getType('text/plain')).text();
+    }
+    if (files.length) await addOutsideImages(files);
+    else if (text.trim()) addOutsideText(text);
+    else toast('貼り付けられるものがありません。先に画像や文章をコピーしてください');
+  } catch { toast('貼り付けできませんでした。Ctrl＋V でも貼り付けられます'); }
+}
+let dragDepth = 0;
+document.addEventListener('dragenter', e => { if (!S.store) return; e.preventDefault(); dragDepth++; document.body.classList.add('dropping'); });
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); } });
+document.addEventListener('dragover', e => { if (S.store) e.preventDefault(); });
+document.addEventListener('drop', async e => {
+  if (!S.store) return;
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dropping');
+  const dt = e.dataTransfer;
+  const files = [...dt.files].filter(f => f.type.startsWith('image/'));
+  if (files.length) return addOutsideImages(files);
+  // ほかのページの画像を引っぱってきた場合：画像を取りにいく（サイトによっては断られる）
+  const html = dt.getData('text/html'); const uri = (dt.getData('text/uri-list') || '').split('\n').find(l => l && !l.startsWith('#'));
+  const src = (html.match(/<img[^>]+src="([^"]+)"/i) || [])[1] || uri;
+  if (src && /^https?:/.test(src)) {
+    try {
+      const r = await fetch(src); const b = await r.blob();
+      if (r.ok && b.type.startsWith('image/')) return addOutsideImages([new File([b], 'drop', { type: b.type })]);
+    } catch {}
+    if (html.includes('<img')) { toast('このサイトの画像は引っぱって追加できませんでした。画像を右クリック→「画像をコピー」して Ctrl＋V で貼り付けてください', 7000); return; }
+  }
+  const text = dt.getData('text/plain') || uri;
+  if (text) addOutsideText(text);
+});
 
 function renderSuggest() {
   const box = $('#suggest'); if (!box) return;
@@ -666,7 +739,7 @@ async function saveForm(it) {
     }
     busy('一覧を更新しています…');
     const now = new Date().toISOString(), id = F.id || uid();
-    let ocrText = it ? String(fd.get('ocrText') || '').trim() : '';
+    let ocrText = String(fd.get('ocrText') || '').trim();
     if (texts.length) ocrText = [ocrText, ...texts].filter(Boolean).join('\n\n――――\n\n');
     S.index = await S.store.updateIndex(idx => {
       const i = idx.items.findIndex(x => x.id === id);
