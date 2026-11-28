@@ -861,22 +861,31 @@ async function saveForm(it) {
 /* ---------- 定期タスクの予定と報告書 ---------- */
 // ドライブの「スクラップ帳_タスク報告」フォルダ（Claude の定期タスクが報告書を置く）を読むだけ。書き換えはしない。
 const Tasks = {
-  folderId: null,
-  async folder() {
-    if (this.folderId) return this.folderId;
-    const q = `name='${TASK_FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
-    return this.folderId = await Drive.findOne(q);
+  folders: {},
+  async folder(name) {
+    if (this.folders[name]) return this.folders[name];
+    const q = `name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+    return this.folders[name] = await Drive.findOne(q);
+  },
+  async list(fid, folderName) {
+    const r = await Drive.api('drive/v3/files?' + new URLSearchParams({
+      q: `'${fid}' in parents and trashed=false`, fields: 'files(id,name,mimeType,modifiedTime,createdTime)', orderBy: 'name desc', pageSize: '500', spaces: 'drive' }));
+    return ((await r.json()).files || []).map(f => ({ ...f, folder: folderName }));
   },
   async load() {
-    const fid = await this.folder();
+    const fid = await this.folder(TASK_FOLDER);
     if (!fid) return null;
-    const r = await Drive.api('drive/v3/files?' + new URLSearchParams({
-      q: `'${fid}' in parents and trashed=false`, fields: 'files(id,name,modifiedTime,createdTime)', orderBy: 'name desc', pageSize: '500', spaces: 'drive' }));
-    const files = (await r.json()).files || [];
+    const files = await this.list(fid, TASK_FOLDER);
     const conf = files.filter(f => f.name === 'tasks.json').sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))[0];
     let tasks = [];
     if (conf) { try { tasks = (await (await Drive.api(`drive/v3/files/${conf.id}?alt=media`)).json()).tasks || []; } catch {} }
-    const reports = files.filter(f => /\.(md|txt)$/i.test(f.name)).map(f => ({ ...f, date: (f.name.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || f.createdTime.slice(0, 10) }));
+    // 別のフォルダに報告書を置くタスク（クラウドのタスクなど）
+    for (const name of [...new Set(tasks.map(t => t.folder).filter(Boolean))]) {
+      try { const id = await this.folder(name); if (id) files.push(...await this.list(id, name)); } catch {}
+    }
+    const isReport = f => /\.(md|txt)$/i.test(f.name) || f.mimeType === 'application/vnd.google-apps.document';
+    const reports = files.filter(isReport).map(f => ({ id: f.id, name: f.name, folder: f.folder, doc: f.mimeType === 'application/vnd.google-apps.document',
+      createdTime: f.createdTime, date: (f.name.match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || f.createdTime.slice(0, 10) }));
     reports.sort((a, b) => b.date.localeCompare(a.date) || b.createdTime.localeCompare(a.createdTime));
     const data = { tasks, reports, at: new Date().toISOString() };
     idb.set('cache:tasks', data).catch(() => {});
@@ -885,13 +894,20 @@ const Tasks = {
   async text(id) {
     const c = await idb.get('report:' + id).catch(() => null);
     if (c) return c;
-    const t = (await (await Drive.api(`drive/v3/files/${id}?alt=media`)).text()).replace(/^﻿/, '');
+    const cached = await idb.get('cache:tasks').catch(() => null);
+    const rep = cached && cached.reports.find(r => r.id === id);
+    let t;
+    if (rep && rep.doc) {   // Googleドキュメントは、マークダウン（だめなら文字だけ）に書き出して読む
+      try { t = await (await Drive.api(`drive/v3/files/${id}/export?mimeType=text/markdown`)).text(); }
+      catch { t = await (await Drive.api(`drive/v3/files/${id}/export?mimeType=text/plain`)).text(); }
+    } else t = await (await Drive.api(`drive/v3/files/${id}?alt=media`)).text();
+    t = t.replace(/^﻿/, '');
     idb.set('report:' + id, t).catch(() => {});
     return t;
   }
 };
 const daysSince = d => Math.floor((Date.parse(today()) - Date.parse(d)) / 86400000);
-function taskReportName(f) { return f.name.replace(/\.(md|txt)$/i, '').replace(/^\d{4}-\d{2}-\d{2}_?/, '') || f.name; }
+function taskReportName(f) { return f.name.replace(/\.(md|txt)$/i, '').replace(/[_\s]*\d{4}-\d{2}-\d{2}[_\s]*/, '') || f.name; }
 async function renderTasks() {
   if (S.store !== Drive) { view.innerHTML = `<nav class="crumbs"><a href="#/">← 一覧へ</a></nav><p class="empty">定期タスクの報告書は、Googleドライブにつないだときに見られます。</p>`; return; }
   const draw = (data, loading, err) => {
@@ -900,7 +916,7 @@ async function renderTasks() {
     if (!data) { view.innerHTML = html + (loading ? '<p class="hint">読み込んでいます…</p>' : ''); return; }
     const used = new Set();
     const known = (data.tasks || []).map(t => {
-      const list = data.reports.filter(r => t.match && r.name.includes(t.match));
+      const list = data.reports.filter(r => t.match && r.name.includes(t.match) && (r.folder || TASK_FOLDER) === (t.folder || TASK_FOLDER));
       list.forEach(r => used.add(r.id));
       return { ...t, list };
     });
@@ -949,10 +965,12 @@ async function renderReport(id) {
   view.innerHTML = `<nav class="crumbs"><a href="#/tasks">← 定期タスクへ</a></nav><p class="hint">読み込んでいます…</p>`;
   try {
     const text = await Tasks.text(id);
+    const cached = await idb.get('cache:tasks').catch(() => null);
+    const rep = cached && cached.reports.find(r => r.id === id);
     if (location.hash !== '#/report/' + id) return;
     view.innerHTML = `<nav class="crumbs"><a href="#/tasks">← 定期タスクへ</a></nav>
       <article class="md">${mdToHtml(text)}</article>
-      <div class="actions"><button class="btn" id="copyRep">文章をコピー</button></div>`;
+      <div class="actions"><button class="btn" id="copyRep">文章をコピー</button>${rep && rep.doc ? `<a class="btn" href="https://docs.google.com/document/d/${esc(id)}/edit" target="_blank" rel="noopener">Googleドキュメントで開く</a>` : ''}</div>`;
     $('#copyRep').addEventListener('click', async () => { try { await navigator.clipboard.writeText(text); toast('コピーしました'); } catch { toast('コピーできませんでした'); } });
   } catch (e) {
     view.innerHTML = `<nav class="crumbs"><a href="#/tasks">← 定期タスクへ</a></nav><p class="warn">読み込めませんでした：${esc(e.message)}</p>`;
@@ -960,7 +978,7 @@ async function renderReport(id) {
 }
 // 報告書（マークダウン）を読みやすく表示する簡単な変換
 function mdInline(s) {
-  s = esc(s);
+  s = esc(String(s).replace(/\\([\\`*_{}\[\]()#+\-.!>~|=])/g, '$1'));  // 「\_」などの書き出し用の記号を外す
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
   s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
   s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
