@@ -98,6 +98,10 @@ details.ocr pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;f
 .pg-bar button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;padding:0}
 .pick{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .suggest{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.head-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:-4px 0 4px}
+.head-tools .hint{margin:0}
+#titleSuggest{margin:0 0 12px}
+#titleSuggest .chip{text-align:left}
 /* overlay / modal */
 #overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:grid;place-items:center}
 #overlay[hidden]{display:none}
@@ -580,7 +584,9 @@ function renderForm(id) {
       <div class="pick"><button type="button" class="btn" id="btnCam">📷 カメラで撮る</button><button type="button" class="btn" id="btnFiles">🖼 写真・スクショを選ぶ</button>${navigator.clipboard && navigator.clipboard.read ? '<button type="button" class="btn" id="btnPaste">📋 貼り付け</button>' : ''}</div>
       <p class="hint pc-only">PCでは、ウェブの画像（右クリック→「画像をコピー」）やスクショ（Windows＋Shift＋S）をコピーして <b>Ctrl＋V</b> で貼り付けられます。記事の文章やアドレスも、コピーして Ctrl＋V で入ります。画像ファイルを引っぱってきても追加できます。</p>
       <p class="hint">長い記事は何枚でも追加できます。追加した画像をタップすると、回転・切り抜きができます。</p></section>
-    <label>タイトル（見出し）<input name="title" value="${esc(v.title)}" placeholder="例：市立病院、病床を124床に"></label>
+    <label>タイトル（見出し）<input name="title" id="titleIn" value="${esc(v.title)}" placeholder="例：市立病院、病床を124床に"></label>
+    ${S.store.canOcr ? `<div class="head-tools"><button type="button" class="chip" id="btnHead">🔍 画像から見出しを読む</button><span class="hint" id="headStatus"></span></div>
+    <div class="suggest" id="titleSuggest"></div>` : ''}
     <div class="two">
       <label>出典<select name="sourceSel" id="sourceSel">
         <option value="">（選んでください）</option>
@@ -608,12 +614,72 @@ function renderForm(id) {
   $('#btnCam').addEventListener('click', () => { const i = $('#pickCamera'); i.value = ''; i.click(); });
   $('#btnFiles').addEventListener('click', () => { const i = $('#pickFiles'); i.value = ''; i.click(); });
   const bp = $('#btnPaste'); if (bp) bp.addEventListener('click', pasteButton);
+  const bh = $('#btnHead'); if (bh) bh.addEventListener('click', () => readHeadline(true));
   $('#f').addEventListener('submit', e => { e.preventDefault(); saveForm(it); });
+  autoHeadline();
+}
+
+/* ---------- 見出しの自動読み取り ---------- */
+const sigOf = pg => `${pg.rot}|${JSON.stringify(pg.crop)}`;
+// 画像の文字を読み取る（同じ向き・切り抜きなら、前の結果を使い回す）
+function ocrPage(pg) {
+  const sig = sigOf(pg);
+  if (!pg.ocrJob || pg.ocrJob.sig !== sig) {
+    const p = (async () => { if (S.store === Drive) await Drive.ready(); const { full } = await exportPage(pg); return S.store.ocr(full); })();
+    pg.ocrJob = { sig, p }; p.catch(() => { if (pg.ocrJob && pg.ocrJob.p === p) pg.ocrJob = null; });
+  }
+  return pg.ocrJob.p;
+}
+// 読み取った文字から、見出しらしい行を選ぶ
+function headlineCandidates(text) {
+  const out = [], srcs = [...new Set([...CONFIG.SOURCES, ...items().map(i => i.source)].filter(Boolean))];
+  const skip = /(ログイン|会員登録|新規登録|メニュー|検索|ホーム|トップページ|シェア|ツイート|ポスト|フォロー|広告|有料会員|続きを読む|この記事|関連記事|Copyright|©|無断転載|購読|お問い合わせ)/i;
+  for (let l of String(text || '').split(/\r?\n/)) {
+    l = l.replace(/[\s　]+/g, ' ').trim();
+    if (l.length < 5 || l.length > 60) continue;
+    if (/https?:|www\.|\.(com|jp|net)\b/i.test(l)) continue;
+    if (/^[\d\s年月日時分秒:：\/.\-－ー()（）曜日午前後]+$/.test(l)) continue;   // 日付・時刻だけの行
+    if (skip.test(l)) continue;
+    if (l.length <= 25 && /\d+月\d+日|曜日|[(（][月火水木金土日][)）]|令和\d+年|\d{4}年(?!度)/.test(l)) continue; // 日付の行
+    if (srcs.some(s => l.includes(s) && l.length <= s.length + 8)) continue;  // 新聞名の行
+    if (l.length <= 10 && /(新聞|新報|日報|タイムス|ニュース|第[\d,]+号)/.test(l)) continue;
+    if (!/[぀-ヿ一-鿿]/.test(l)) continue;                  // 日本語のない行
+    if ((l.match(/ /g) || []).length >= 4) continue;                         // メニューの並び
+    if (!out.includes(l)) out.push(l);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+function autoHeadline() {
+  const t = $('#titleIn');
+  if (t && !t.value.trim() && S.form && S.form.pages.some(p => p.kind === 'new')) readHeadline(false);
+}
+async function readHeadline(byUser) {
+  const F = S.form, st = $('#headStatus'), t = $('#titleIn'), box = $('#titleSuggest');
+  if (!F || !st || !S.store.canOcr) return;
+  const pg = F.pages.find(p => p.kind === 'new');
+  if (!pg) { if (byUser) toast('見出しを読むには、先に画像を追加してください'); return; }
+  st.textContent = '画像から見出しを読んでいます…'; $('#btnHead').disabled = true;
+  try {
+    const text = await ocrPage(pg);
+    if (S.form !== F) return;                      // 別の画面に移った
+    const list = headlineCandidates(text);
+    if (!list.length) { st.textContent = '見出しを見つけられませんでした。手で入れてください'; box.innerHTML = ''; return; }
+    // 自分で入力した見出しは上書きしない（ボタンを押したときは入れ替える）
+    if (byUser || !t.value.trim()) t.value = list[0];
+    st.textContent = list.length > 1 ? '違うときは、下の候補をタップ（手で直してもかまいません）' : '';
+    box.innerHTML = list.map(s => `<button type="button" class="chip" data-h="${esc(s)}">${esc(s)}</button>`).join('');
+    $$('button', box).forEach(b => b.addEventListener('click', () => { t.value = b.dataset.h; }));
+  } catch (e) {
+    if (S.form === F) st.textContent = '見出しを読めませんでした：' + e.message;
+  } finally {
+    const b = $('#btnHead'); if (b) b.disabled = false;
+  }
 }
 async function onPick(e) {
   if (!S.form || !$('#pages')) return;
   const pages = await filesToPages([...e.target.files]);
-  S.form.pages.push(...pages); renderPages();
+  S.form.pages.push(...pages); renderPages(); autoHeadline();
 }
 $('#pickCamera').addEventListener('change', onPick);
 $('#pickFiles').addEventListener('change', onPick);
@@ -623,7 +689,7 @@ const onForm = () => !!(S.form && $('#pages'));
 async function addOutsideImages(files) {
   const pages = await filesToPages(files);
   if (!pages.length) return;
-  if (onForm()) { S.form.pages.push(...pages); renderPages(); toast(`画像を${pages.length}枚追加しました`); return; }
+  if (onForm()) { S.form.pages.push(...pages); renderPages(); toast(`画像を${pages.length}枚追加しました`); autoHeadline(); return; }
   S.pendingNew = { pages, fields: { pubDate: today() } };
   if (location.hash === '#/new') route(); else location.hash = '#/new';
 }
@@ -744,7 +810,11 @@ async function saveForm(it) {
       images.push({ fileId, thumbId });
       if (doOcr) {
         busy(`文字を読み取っています（${k + 1}/${F.pages.length}）`);
-        try { texts.push(await S.store.ocr(full)); } catch { ocrFailed = true; }
+        // 見出しを読んだときの結果があれば使い回す（同じ画像を二度読まない）
+        let text = null;
+        if (pg.ocrJob && pg.ocrJob.sig === sigOf(pg)) { try { text = await pg.ocrJob.p; } catch {} }
+        if (text == null) { try { text = await S.store.ocr(full); } catch { ocrFailed = true; } }
+        if (text != null) texts.push(text);
       }
     }
     busy('一覧を更新しています…');
