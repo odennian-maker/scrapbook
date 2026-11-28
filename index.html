@@ -131,6 +131,9 @@ a.ghost{text-decoration:none;color:var(--ink);font-size:.9rem}
 .tstate{display:inline-block;margin-left:6px;padding:1px 10px;border-radius:99px;font-size:.82rem;font-weight:700}
 .tstate.ok{background:#dcefe3;color:#1d5a35}.tstate.off{background:var(--chip);color:var(--muted)}.tstate.warn{background:#fbe3d6;color:#8a3410}
 .rlist{margin:8px 0 0;padding-left:1.2em}.rlist li{margin:4px 0}
+.rdel{border:none;background:none;color:var(--muted);cursor:pointer;padding:2px 8px;font-size:.9rem;border-radius:6px}
+.rdel:hover{color:var(--danger);background:var(--chip)}
+details.task summary{cursor:pointer;font-weight:700}
 .newb{font-size:.75rem;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:0 6px}
 .md{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 18px 16px;line-height:1.75;overflow-wrap:anywhere}
 .md h2{font-size:1.3rem;margin:16px 0 8px}.md h3{font-size:1.1rem;margin:18px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line)}.md h4,.md h5,.md h6{font-size:1rem;margin:14px 0 4px}
@@ -907,6 +910,19 @@ const Tasks = {
   }
 };
 const daysSince = d => Math.floor((Date.parse(today()) - Date.parse(d)) / 86400000);
+// 報告書を一覧から外す／戻す（目録に記録するので、ほかの端末でも同じになる。ドライブのファイルは消さない）
+async function setHidden(id, on) {
+  busy(on ? '削除しています…' : '戻しています…');
+  try {
+    S.index = await S.store.updateIndex(idx => {
+      const s = new Set(idx.hiddenReports || []);
+      if (on) s.add(id); else s.delete(id);
+      idx.hiddenReports = [...s];
+    });
+    cacheIndex(); return true;
+  } catch (e) { toast('できませんでした：' + e.message, 6000); return false; }
+  finally { idle(); }
+}
 function taskReportName(f) { return f.name.replace(/\.(md|txt)$/i, '').replace(/[_\s]*\d{4}-\d{2}-\d{2}[_\s]*/, '') || f.name; }
 async function renderTasks() {
   if (S.store !== Drive) { view.innerHTML = `<nav class="crumbs"><a href="#/">← 一覧へ</a></nav><p class="empty">定期タスクの報告書は、Googleドライブにつないだときに見られます。</p>`; return; }
@@ -914,6 +930,8 @@ async function renderTasks() {
     let html = `<nav class="crumbs"><a href="#/">← 一覧へ</a></nav><h1>定期タスク</h1>`;
     if (err) html += `<p class="warn">${esc(err)}</p>`;
     if (!data) { view.innerHTML = html + (loading ? '<p class="hint">読み込んでいます…</p>' : ''); return; }
+    const hidden = new Set(S.index.hiddenReports || []);
+    const r0folder = t => t.folder || TASK_FOLDER;
     const used = new Set();
     const known = (data.tasks || []).map(t => {
       const list = data.reports.filter(r => t.match && r.name.includes(t.match) && (r.folder || TASK_FOLDER) === (t.folder || TASK_FOLDER));
@@ -932,16 +950,31 @@ async function renderTasks() {
         else if (daysSince(last.date) > every + 1) state = `<span class="tstate warn">⚠ 予定どおり届いていません（最後は${daysSince(last.date)}日前）</span>`;
         else state = '<span class="tstate ok">予定どおり</span>';
       }
+      const vis = t.list.filter(r => !hidden.has(r.id));
+      if (t.other && !vis.length) return '';
       return `<section class="task">
         <h2>${esc(t.title)}</h2>
         ${t.other ? '' : `<p class="tmeta">${esc(t.schedule || '')} ${state}</p>`}
         ${last ? `<p class="tmeta">最新の報告：${esc(fmtDate(last.date))}${daysSince(last.date) === 0 ? '（今日）' : `（${daysSince(last.date)}日前）`}</p>` : ''}
-        <ul class="rlist">${t.list.slice(0, 12).map((r, k) => `<li><a href="#/report/${esc(r.id)}">${esc(fmtDate(r.date))}　${esc(taskReportName(r))}</a>${k === 0 ? ' <span class="newb">最新</span>' : ''}</li>`).join('')}</ul>
-        ${t.list.length > 12 ? `<p class="hint">ほかに${t.list.length - 12}件（ドライブの「${esc(TASK_FOLDER)}」フォルダにあります）</p>` : ''}
+        <ul class="rlist">${vis.slice(0, 12).map((r, k) => `<li><a href="#/report/${esc(r.id)}">${esc(fmtDate(r.date))}　${esc(taskReportName(r))}</a>${k === 0 ?' <span class="newb">最新</span>' : ''}
+          <button type="button" class="rdel" data-hide="${esc(r.id)}" title="一覧から削除" aria-label="一覧から削除">✕</button></li>`).join('')}</ul>
+        ${vis.length > 12 ? `<p class="hint">ほかに${vis.length - 12}件（ドライブの「${esc(r0folder(t))}」フォルダにあります）</p>` : ''}
       </section>`;
     }).join('');
+    const hiddenList = data.reports.filter(r => hidden.has(r.id));
+    if (hiddenList.length) html += `<details class="task"><summary>削除した報告書（${hiddenList.length}件）</summary>
+      <ul class="rlist">${hiddenList.map(r => `<li>${esc(fmtDate(r.date))}　${esc(taskReportName(r))} <button type="button" class="chip" data-unhide="${esc(r.id)}">戻す</button></li>`).join('')}</ul>
+      <p class="hint">ここで削除しても、ドライブのファイルは残っています。</p></details>`;
     html += `<p class="hint">${loading ? '最新の状態を確かめています…' : `読み込んだ時刻：${esc(fmtStamp(data.at))}`}　予定や停止・再開を変えたときは、Claude に「タスクの予定表を直して」と伝えてください。</p>`;
     view.innerHTML = html;
+    $$('[data-hide]', view).forEach(b => b.addEventListener('click', async () => {
+      const r = data.reports.find(x => x.id === b.dataset.hide);
+      if (!confirm(`「${fmtDate(r.date)} ${taskReportName(r)}」を一覧から削除しますか？\n（ドライブのファイルは残ります。あとで戻せます）`)) return;
+      if (await setHidden(r.id, true)) { draw(data, false); toast('一覧から削除しました'); }
+    }));
+    $$('[data-unhide]', view).forEach(b => b.addEventListener('click', async () => {
+      if (await setHidden(b.dataset.unhide, false)) { draw(data, false); toast('一覧に戻しました'); }
+    }));
   };
   const cached = await idb.get('cache:tasks').catch(() => null);
   draw(cached, true);
@@ -970,7 +1003,11 @@ async function renderReport(id) {
     if (location.hash !== '#/report/' + id) return;
     view.innerHTML = `<nav class="crumbs"><a href="#/tasks">← 定期タスクへ</a></nav>
       <article class="md">${mdToHtml(text)}</article>
-      <div class="actions"><button class="btn" id="copyRep">文章をコピー</button>${rep && rep.doc ? `<a class="btn" href="https://docs.google.com/document/d/${esc(id)}/edit" target="_blank" rel="noopener">Googleドキュメントで開く</a>` : ''}</div>`;
+      <div class="actions"><button class="btn" id="copyRep">文章をコピー</button>${rep && rep.doc ? `<a class="btn" href="https://docs.google.com/document/d/${esc(id)}/edit" target="_blank" rel="noopener">Googleドキュメントで開く</a>` : ''}<button class="btn danger" id="hideRep">一覧から削除</button></div>`;
+    $('#hideRep').addEventListener('click', async () => {
+      if (!confirm('この報告書を一覧から削除しますか？\n（ドライブのファイルは残ります。定期タスクの画面の「削除した報告書」から戻せます）')) return;
+      if (await setHidden(id, true)) { toast('一覧から削除しました'); location.hash = '#/tasks'; }
+    });
     $('#copyRep').addEventListener('click', async () => { try { await navigator.clipboard.writeText(text); toast('コピーしました'); } catch { toast('コピーできませんでした'); } });
   } catch (e) {
     view.innerHTML = `<nav class="crumbs"><a href="#/tasks">← 定期タスクへ</a></nav><p class="warn">読み込めませんでした：${esc(e.message)}</p>`;
