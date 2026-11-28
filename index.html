@@ -124,6 +124,20 @@ details.ocr pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;f
 .pc-only{display:none}
 @media (hover:hover) and (pointer:fine){ .pc-only{display:block} }
 body.dropping::after{content:"ここで離すと追加します";position:fixed;inset:12px;z-index:70;border:4px dashed var(--accent);border-radius:16px;background:rgba(47,93,80,.12);display:grid;place-items:center;font-size:1.4rem;font-weight:700;color:var(--accent);pointer-events:none}
+a.ghost{text-decoration:none;color:var(--ink);font-size:.9rem}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:12px 0;box-shadow:var(--shadow)}
+.task h2{font-size:1.05rem;margin:0 0 4px}
+.tmeta{margin:2px 0;color:var(--muted);font-size:.88rem}
+.tstate{display:inline-block;margin-left:6px;padding:1px 10px;border-radius:99px;font-size:.82rem;font-weight:700}
+.tstate.ok{background:#dcefe3;color:#1d5a35}.tstate.off{background:var(--chip);color:var(--muted)}.tstate.warn{background:#fbe3d6;color:#8a3410}
+.rlist{margin:8px 0 0;padding-left:1.2em}.rlist li{margin:4px 0}
+.newb{font-size:.75rem;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:0 6px}
+.md{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 18px 16px;line-height:1.75;overflow-wrap:anywhere}
+.md h2{font-size:1.3rem;margin:16px 0 8px}.md h3{font-size:1.1rem;margin:18px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line)}.md h4,.md h5,.md h6{font-size:1rem;margin:14px 0 4px}
+.md ul,.md ol{padding-left:1.4em;margin:6px 0}.md li.cont{list-style:none}
+.md blockquote{margin:8px 0;padding:4px 12px;border-left:4px solid var(--line);color:var(--muted)}
+.md code{background:var(--chip);border-radius:4px;padding:0 4px;font-size:.9em}
+.md .tbl{overflow-x:auto;margin:8px 0}.md table{border-collapse:collapse;font-size:.9rem}.md th,.md td{border:1px solid var(--line);padding:4px 8px;vertical-align:top}.md th{background:var(--chip)}
 .login{max-width:520px;margin:40px auto;text-align:center}
 .login h1{font-size:1.6rem}
 .login p{text-align:left}
@@ -133,6 +147,7 @@ body.dropping::after{content:"ここで離すと追加します";position:fixed;
 <header class="bar">
   <a href="#/" class="brand">スクラップ帳</a>
   <span id="modeBadge" class="badge" hidden>お試しモード</span>
+  <a id="tasksBtn" class="ghost" href="#/tasks" hidden title="定期タスクの予定と報告書">📋 タスク</a>
   <button id="syncBtn" class="ghost" hidden title="ほかの端末で追加したものを読み込む">↻ 最新にする</button>
 </header>
 <main id="view"></main>
@@ -152,7 +167,9 @@ const CONFIG = {
   MAX_SIDE: 2400, JPEG_Q: 0.88,  // 保存する画像の長い辺（px）と画質
   THUMB_SIDE: 400, THUMB_Q: 0.72 // 一覧用の小さい画像
 };
-const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+// drive.file：このアプリが作ったファイルの読み書き／drive.readonly：タスク報告フォルダを読むため（書き換えはしない）
+const SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
+const TASK_FOLDER = 'スクラップ帳_タスク報告'; // 定期タスクが報告書を置くフォルダ（Claude が作成）
 
 /* ================= 小道具 ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -219,7 +236,7 @@ function multipart(meta, blob) {
 }
 const Drive = {
   name: 'drive', canOcr: true, token: null, exp: 0, client: null, cb: null, folderId: null, thumbsId: null, indexId: null,
-  loadToken() { try { const t = JSON.parse(localStorage.getItem('gtoken') || 'null'); if (t && t.exp > Date.now() + 60000) { this.token = t.token; this.exp = t.exp; } } catch {} },
+  loadToken() { try { const t = JSON.parse(localStorage.getItem('gtoken') || 'null'); if (t && t.exp > Date.now() + 60000 && t.scope === SCOPE) { this.token = t.token; this.exp = t.exp; } } catch {} },
   hasToken() { return !!this.token && this.exp > Date.now() + 60000; },
   initClient() {
     if (this._init) return this._init;
@@ -243,7 +260,8 @@ const Drive = {
         this.cb = null;
         if (r.error) return rej(new Error(r.error === 'popup_failed_to_open' ? 'ログインの画面を開けませんでした' : r.error));
         this.token = r.access_token; this.exp = Date.now() + r.expires_in * 1000;
-        try { localStorage.setItem('gtoken', JSON.stringify({ token: this.token, exp: this.exp })); } catch {}
+        this.canRead = !r.scope || r.scope.includes('drive.readonly');
+        try { localStorage.setItem('gtoken', JSON.stringify({ token: this.token, exp: this.exp, scope: SCOPE })); } catch {}
         res();
       };
       this.client.requestAccessToken({ prompt: '' });
@@ -349,6 +367,8 @@ function route() {
   if (a === 'item' && b) return renderDetail(b);
   if (a === 'new') return renderForm(null);
   if (a === 'edit' && b) return renderForm(b);
+  if (a === 'tasks') return renderTasks();
+  if (a === 'report' && b) return renderReport(b);
   renderList();
 }
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
@@ -838,12 +858,159 @@ async function saveForm(it) {
   }
 }
 
+/* ---------- 定期タスクの予定と報告書 ---------- */
+// ドライブの「スクラップ帳_タスク報告」フォルダ（Claude の定期タスクが報告書を置く）を読むだけ。書き換えはしない。
+const Tasks = {
+  folderId: null,
+  async folder() {
+    if (this.folderId) return this.folderId;
+    const q = `name='${TASK_FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+    return this.folderId = await Drive.findOne(q);
+  },
+  async load() {
+    const fid = await this.folder();
+    if (!fid) return null;
+    const r = await Drive.api('drive/v3/files?' + new URLSearchParams({
+      q: `'${fid}' in parents and trashed=false`, fields: 'files(id,name,modifiedTime,createdTime)', orderBy: 'name desc', pageSize: '500', spaces: 'drive' }));
+    const files = (await r.json()).files || [];
+    const conf = files.filter(f => f.name === 'tasks.json').sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))[0];
+    let tasks = [];
+    if (conf) { try { tasks = (await (await Drive.api(`drive/v3/files/${conf.id}?alt=media`)).json()).tasks || []; } catch {} }
+    const reports = files.filter(f => /\.(md|txt)$/i.test(f.name)).map(f => ({ ...f, date: (f.name.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1] || f.createdTime.slice(0, 10) }));
+    reports.sort((a, b) => b.date.localeCompare(a.date) || b.createdTime.localeCompare(a.createdTime));
+    const data = { tasks, reports, at: new Date().toISOString() };
+    idb.set('cache:tasks', data).catch(() => {});
+    return data;
+  },
+  async text(id) {
+    const c = await idb.get('report:' + id).catch(() => null);
+    if (c) return c;
+    const t = (await (await Drive.api(`drive/v3/files/${id}?alt=media`)).text()).replace(/^﻿/, '');
+    idb.set('report:' + id, t).catch(() => {});
+    return t;
+  }
+};
+const daysSince = d => Math.floor((Date.parse(today()) - Date.parse(d)) / 86400000);
+function taskReportName(f) { return f.name.replace(/\.(md|txt)$/i, '').replace(/^\d{4}-\d{2}-\d{2}_?/, '') || f.name; }
+async function renderTasks() {
+  if (S.store !== Drive) { view.innerHTML = `<nav class="crumbs"><a href="#/">← 一覧へ</a></nav><p class="empty">定期タスクの報告書は、Googleドライブにつないだときに見られます。</p>`; return; }
+  const draw = (data, loading, err) => {
+    let html = `<nav class="crumbs"><a href="#/">← 一覧へ</a></nav><h1>定期タスク</h1>`;
+    if (err) html += `<p class="warn">${esc(err)}</p>`;
+    if (!data) { view.innerHTML = html + (loading ? '<p class="hint">読み込んでいます…</p>' : ''); return; }
+    const used = new Set();
+    const known = (data.tasks || []).map(t => {
+      const list = data.reports.filter(r => t.match && r.name.includes(t.match));
+      list.forEach(r => used.add(r.id));
+      return { ...t, list };
+    });
+    const others = data.reports.filter(r => !used.has(r.id));
+    if (others.length) known.push({ title: 'そのほかの報告書', list: others, other: true });
+    if (!known.length) html += '<p class="empty">まだ報告書がありません。</p>';
+    html += known.map(t => {
+      const last = t.list[0], every = t.everyDays || 7;
+      let state = '';
+      if (!t.other) {
+        if (t.enabled === false) state = '<span class="tstate off">停止中</span>';
+        else if (!last) state = '<span class="tstate warn">まだ届いていません</span>';
+        else if (daysSince(last.date) > every + 1) state = `<span class="tstate warn">⚠ 予定どおり届いていません（最後は${daysSince(last.date)}日前）</span>`;
+        else state = '<span class="tstate ok">予定どおり</span>';
+      }
+      return `<section class="task">
+        <h2>${esc(t.title)}</h2>
+        ${t.other ? '' : `<p class="tmeta">${esc(t.schedule || '')} ${state}</p>`}
+        ${last ? `<p class="tmeta">最新の報告：${esc(fmtDate(last.date))}${daysSince(last.date) === 0 ? '（今日）' : `（${daysSince(last.date)}日前）`}</p>` : ''}
+        <ul class="rlist">${t.list.slice(0, 12).map((r, k) => `<li><a href="#/report/${esc(r.id)}">${esc(fmtDate(r.date))}　${esc(taskReportName(r))}</a>${k === 0 ? ' <span class="newb">最新</span>' : ''}</li>`).join('')}</ul>
+        ${t.list.length > 12 ? `<p class="hint">ほかに${t.list.length - 12}件（ドライブの「${esc(TASK_FOLDER)}」フォルダにあります）</p>` : ''}
+      </section>`;
+    }).join('');
+    html += `<p class="hint">${loading ? '最新の状態を確かめています…' : `読み込んだ時刻：${esc(fmtStamp(data.at))}`}　予定や停止・再開を変えたときは、Claude に「タスクの予定表を直して」と伝えてください。</p>`;
+    view.innerHTML = html;
+  };
+  const cached = await idb.get('cache:tasks').catch(() => null);
+  draw(cached, true);
+  try {
+    const data = await Tasks.load();
+    if (location.hash !== '#/tasks') return;
+    if (!data) return draw(null, false, `ドライブに「${TASK_FOLDER}」フォルダが見つかりません。`);
+    draw(data, false);
+  } catch (e) {
+    if (location.hash !== '#/tasks') return;
+    const noPerm = /403|insufficient|scope/i.test(e.message);
+    draw(cached, false, noPerm ? '報告書を読む許可がありません。下のボタンを押し、Google の画面で「ドライブのファイルの表示」にチェックを入れて進んでください。' : '読み込めませんでした：' + e.message);
+    if (noPerm) {
+      const b = document.createElement('button'); b.className = 'btn primary'; b.textContent = '読む許可を出す';
+      b.addEventListener('click', async () => { try { await Drive.requestToken(); renderTasks(); } catch (er) { toast('許可できませんでした：' + er.message, 6000); } });
+      $('.warn', view).after(b);
+    }
+  }
+}
+async function renderReport(id) {
+  view.innerHTML = `<nav class="crumbs"><a href="#/tasks">← 定期タスクへ</a></nav><p class="hint">読み込んでいます…</p>`;
+  try {
+    const text = await Tasks.text(id);
+    if (location.hash !== '#/report/' + id) return;
+    view.innerHTML = `<nav class="crumbs"><a href="#/tasks">← 定期タスクへ</a></nav>
+      <article class="md">${mdToHtml(text)}</article>
+      <div class="actions"><button class="btn" id="copyRep">文章をコピー</button></div>`;
+    $('#copyRep').addEventListener('click', async () => { try { await navigator.clipboard.writeText(text); toast('コピーしました'); } catch { toast('コピーできませんでした'); } });
+  } catch (e) {
+    view.innerHTML = `<nav class="crumbs"><a href="#/tasks">← 定期タスクへ</a></nav><p class="warn">読み込めませんでした：${esc(e.message)}</p>`;
+  }
+}
+// 報告書（マークダウン）を読みやすく表示する簡単な変換
+function mdInline(s) {
+  s = esc(s);
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  s = s.replace(/(^|[^"=>])(https?:\/\/[^\s<）)」]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  return s;
+}
+function mdToHtml(md) {
+  const lines = String(md).replace(/\r\n/g, '\n').split('\n'), out = [];
+  let para = [], list = null;
+  const flushP = () => { if (para.length) { out.push(`<p>${para.map(mdInline).join('<br>')}</p>`); para = []; } };
+  const flushL = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l.trim()) { flushP(); flushL(); continue; }
+    let m;
+    if ((m = l.match(/^(#{1,6})\s+(.*)/))) { flushP(); flushL(); const n = Math.min(m[1].length + 1, 6); out.push(`<h${n}>${mdInline(m[2])}</h${n}>`); continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flushP(); flushL(); out.push('<hr>'); continue; }
+    if (/^\s*\|.*\|\s*$/.test(l)) {
+      flushP(); flushL();
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++]);
+      i--;
+      const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const isSep = r => /^\s*\|?[\s:|-]+\|?\s*$/.test(r) && r.includes('-');
+      let h = '<div class="tbl"><table>';
+      rows.forEach((r, k) => { if (isSep(r)) return; const tag = k === 0 && rows[1] && isSep(rows[1]) ? 'th' : 'td'; h += '<tr>' + cells(r).map(c => `<${tag}>${mdInline(c)}</${tag}>`).join('') + '</tr>'; });
+      out.push(h + '</table></div>'); continue;
+    }
+    if ((m = l.match(/^>\s?(.*)/))) { flushP(); flushL(); out.push(`<blockquote>${mdInline(m[1])}</blockquote>`); continue; }
+    if ((m = l.match(/^(\s*)(?:([-*]|\d+[.)])\s+|(・)\s*)(.*)/))) {
+      flushP();
+      const type = m[2] && /\d/.test(m[2]) ? 'ol' : 'ul';
+      m[3] = m[4];
+      if (list !== type) { flushL(); out.push(`<${type}>`); list = type; }
+      const depth = Math.min(Math.floor(m[1].replace(/\t/g, '  ').length / 2), 4);
+      out.push(`<li${depth ? ` style="margin-left:${depth * 1.2}em"` : ''}>${mdInline(m[3])}</li>`); continue;
+    }
+    if (list && /^\s{2,}\S/.test(l)) { out.push(`<li class="cont">${mdInline(l.trim())}</li>`); continue; }
+    flushL(); para.push(l.trim());
+  }
+  flushP(); flushL();
+  return out.join('\n');
+}
+
 /* ---------- ログイン ---------- */
 function renderLogin(msg) {
-  $('#syncBtn').hidden = true;
+  $('#syncBtn').hidden = true; $('#tasksBtn').hidden = true;
   view.innerHTML = `<section class="login"><h1>スクラップ帳</h1>
     <p>新聞記事の写真やウェブのスクショを集めて、あとから言葉でさがせるようにするアプリです。</p>
-    <p>保存先は、あなたのGoogleドライブの「${esc(CONFIG.FOLDER_NAME)}」フォルダです。このアプリが作ったファイル以外は見ません。</p>
+    <p>保存先は、あなたのGoogleドライブの「${esc(CONFIG.FOLDER_NAME)}」フォルダです。書き換えるのはこのアプリが作ったファイルだけです。ほかに読むのは、定期タスクの報告書を置く「${esc(TASK_FOLDER)}」フォルダだけです。</p>
     ${msg ? `<p class="warn">${esc(msg)}</p>` : ''}
     <button class="btn primary" id="login">Googleでログイン</button></section>`;
   $('#login').addEventListener('click', async () => {
@@ -852,7 +1019,7 @@ function renderLogin(msg) {
   });
 }
 async function startDrive() {
-  S.store = Drive; $('#syncBtn').hidden = false;
+  S.store = Drive; $('#syncBtn').hidden = false; $('#tasksBtn').hidden = false;
   route();
   await refresh(false);
 }
