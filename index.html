@@ -55,6 +55,8 @@ main{max-width:1100px;margin:0 auto;padding:12px 16px 100px}
 .pages-n{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:.75rem;border-radius:6px;padding:1px 7px}
 .card .meta{padding:8px 10px 10px}
 .kind-b{position:absolute;left:6px;top:6px;background:#b5452e;color:#fff;font-size:.7rem;font-weight:700;border-radius:6px;padding:1px 7px;letter-spacing:.04em}
+@media (min-width:364px){ .card.buddy{grid-column:span 2;align-self:start} }
+.card.buddy .thumb{aspect-ratio:2.83/1}
 .card.buddy .thumb img{object-position:center}
 .kind-q{background:#3d4a5c}
 .card.quad .thumb img{object-position:top}
@@ -62,7 +64,7 @@ main{max-width:1100px;margin:0 auto;padding:12px 16px 100px}
 .seg button{border:none;background:var(--card);padding:6px 14px;cursor:pointer;font-size:.9rem}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
-.images.cover .imgbtn{max-width:420px}
+.images.cover .imgbtn{max-width:100%}
 .md.digest{margin:12px 0}
 .card .title{font-weight:700;font-size:.95rem;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card .sub{color:var(--muted);font-size:.78rem;margin-top:2px}
@@ -1134,12 +1136,13 @@ function pickCover(md, meta, imgs) {
   const near = imgs.map(f => [f, Math.abs(Date.parse(f.createdTime) - t)]).filter(([, d]) => d < 6 * 3600e3).sort((a, b) => a[1] - b[1]);
   return near.length ? near[0][0] : null;
 }
-// 表紙は縦横比3:4にそろえる（はみ出す分は左右、または下を切る）
-function crop34(bm) {
+// 表紙は横長（横：縦＝BUDDY_RATIO：1）にそろえる（はみ出す分は左右、または上下を均等に切る）
+const BUDDY_RATIO = 2.83;
+function cropCover(bm) {
   const r = bm.width / bm.height;
-  if (Math.abs(r - 0.75) < 0.01) return null;
-  if (r > 0.75) { const w = 0.75 / r; return { x: (1 - w) / 2, y: 0, w, h: 1 }; }
-  return { x: 0, y: 0, w: 1, h: r / 0.75 };
+  if (Math.abs(r / BUDDY_RATIO - 1) < 0.01) return null;
+  if (r > BUDDY_RATIO) { const w = BUDDY_RATIO / r; return { x: (1 - w) / 2, y: 0, w, h: 1 }; }
+  const h = r / BUDDY_RATIO; return { x: 0, y: (1 - h) / 2, w: 1, h };
 }
 async function importInbox(manual) {
   if (S.store !== Drive || S.importing) return;
@@ -1169,7 +1172,7 @@ async function importInbox(manual) {
       if (img) {
         usedImg.add(img.id);
         const bitmap = await createImageBitmap(await Drive.getFile(img.id));
-        const pg = { kind: 'new', bitmap, rot: 0, crop: crop34(bitmap) };
+        const pg = { kind: 'new', bitmap, rot: 0, crop: cropCover(bitmap) };
         const { full, thumb } = await exportPage(pg); bitmap.close && bitmap.close();
         const base = `${meta.date}_${safeName(BUDDY_NAME + (meta.issue ? '_第' + meta.issue + '号' : ''))}`;
         images.push({ fileId: await Drive.putFile(full, `${base}_表紙.jpg`, 'image'), thumbId: await Drive.putFile(thumb, `${base}_表紙_小.jpg`, 'thumb') });
