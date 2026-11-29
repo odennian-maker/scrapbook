@@ -415,7 +415,7 @@ function card(i) {
   return `<a class="card${b ? ' buddy' : ''}${q ? ' quad' : ''}" href="#/item/${esc(i.id)}">
     <div class="thumb">${im ? `<img data-thumb="${esc(im.thumbId)}" alt="">` : `<div class="noimg">${b ? '週刊バディ男' : i.url ? 'ウェブの記事' : '画像なし'}</div>`}
       ${(i.images || []).length > 1 ? `<span class="pages-n">${i.images.length}枚</span>` : ''}
-      ${b ? '<span class="kind-b">週刊バディ男</span>' : ''}${q ? '<span class="kind-b kind-q">手書き</span>' : ''}</div>
+      ${b ? '<span class="kind-b">週刊バディ男</span>' : ''}${q ? '<span class="kind-b kind-q">クアデルノ</span>' : ''}</div>
     <div class="meta"><div class="title">${esc(i.title) || '（無題）'}</div>
       <div class="sub">${esc((b ? [i.page, fmtDate(i.pubDate)] : [i.source, fmtDate(i.pubDate)]).filter(Boolean).join('　'))}</div>
       ${(i.tags || []).length ? `<div class="tags">${i.tags.slice(0, 4).map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}</div></a>`;
@@ -424,7 +424,7 @@ function renderList() {
   const tags = tagCounts();
   view.innerHTML = `
     <div class="search"><input id="q" type="search" enterkeyhint="search" placeholder="言葉でさがす（本文・タイトル・メモ・タグ）" value="${esc(S.q)}"></div>
-    ${items().some(i => isBuddy(i) || isQuad(i)) ? `<div class="seg" role="tablist">${[['', 'すべて'], ['news', '新聞・ウェブ'], ...(items().some(isBuddy) ? [['buddy', '週刊バディ男']] : []), ...(items().some(isQuad) ? [['quaderno', '手書き']] : [])].map(([k, l]) =>
+    ${items().some(i => isBuddy(i) || isQuad(i)) ? `<div class="seg" role="tablist">${[['', 'すべて'], ['news', '新聞・ウェブ'], ...(items().some(isBuddy) ? [['buddy', '週刊バディ男']] : []), ...(items().some(isQuad) ? [['quaderno', 'クアデルノ']] : [])].map(([k, l]) =>
       `<button type="button" data-kind="${k}" class="${(S.kind || '') === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     <div class="row">
       <select id="sort" aria-label="並べ方">
