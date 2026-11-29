@@ -56,6 +56,8 @@ main{max-width:1100px;margin:0 auto;padding:12px 16px 100px}
 .card .meta{padding:8px 10px 10px}
 .kind-b{position:absolute;left:6px;top:6px;background:#b5452e;color:#fff;font-size:.7rem;font-weight:700;border-radius:6px;padding:1px 7px;letter-spacing:.04em}
 .card.buddy .thumb img{object-position:center}
+.kind-q{background:#3d4a5c}
+.card.quad .thumb img{object-position:top}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:10px 0 0}
 .seg button{border:none;background:var(--card);padding:6px 14px;cursor:pointer;font-size:.9rem}
 .seg button+button{border-left:1px solid var(--line)}
@@ -393,7 +395,8 @@ function tagCounts() {
 const isBuddy = i => i.kind === 'buddy';
 function matches(i) {
   if (S.kind === 'buddy' && !isBuddy(i)) return false;
-  if (S.kind === 'news' && isBuddy(i)) return false;
+  if (S.kind === 'news' && (isBuddy(i) || isQuad(i))) return false;
+  if (S.kind === 'quaderno' && !isQuad(i)) return false;
   if (S.tag && !(i.tags || []).includes(S.tag)) return false;
   const terms = norm(S.q).split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
@@ -408,11 +411,11 @@ function sorted(list) {
 }
 function card(i) {
   const im = (i.images || [])[0];
-  const b = isBuddy(i);
-  return `<a class="card${b ? ' buddy' : ''}" href="#/item/${esc(i.id)}">
+  const b = isBuddy(i), q = isQuad(i);
+  return `<a class="card${b ? ' buddy' : ''}${q ? ' quad' : ''}" href="#/item/${esc(i.id)}">
     <div class="thumb">${im ? `<img data-thumb="${esc(im.thumbId)}" alt="">` : `<div class="noimg">${b ? '週刊バディ男' : i.url ? 'ウェブの記事' : '画像なし'}</div>`}
       ${(i.images || []).length > 1 ? `<span class="pages-n">${i.images.length}枚</span>` : ''}
-      ${b ? '<span class="kind-b">週刊バディ男</span>' : ''}</div>
+      ${b ? '<span class="kind-b">週刊バディ男</span>' : ''}${q ? '<span class="kind-b kind-q">手書き</span>' : ''}</div>
     <div class="meta"><div class="title">${esc(i.title) || '（無題）'}</div>
       <div class="sub">${esc((b ? [i.page, fmtDate(i.pubDate)] : [i.source, fmtDate(i.pubDate)]).filter(Boolean).join('　'))}</div>
       ${(i.tags || []).length ? `<div class="tags">${i.tags.slice(0, 4).map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}</div></a>`;
@@ -421,7 +424,7 @@ function renderList() {
   const tags = tagCounts();
   view.innerHTML = `
     <div class="search"><input id="q" type="search" enterkeyhint="search" placeholder="言葉でさがす（本文・タイトル・メモ・タグ）" value="${esc(S.q)}"></div>
-    ${items().some(isBuddy) ? `<div class="seg" role="tablist">${[['', 'すべて'], ['news', '新聞・ウェブ'], ['buddy', '週刊バディ男']].map(([k, l]) =>
+    ${items().some(i => isBuddy(i) || isQuad(i)) ? `<div class="seg" role="tablist">${[['', 'すべて'], ['news', '新聞・ウェブ'], ...(items().some(isBuddy) ? [['buddy', '週刊バディ男']] : []), ...(items().some(isQuad) ? [['quaderno', '手書き']] : [])].map(([k, l]) =>
       `<button type="button" data-kind="${k}" class="${(S.kind || '') === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     <div class="row">
       <select id="sort" aria-label="並べ方">
@@ -1188,6 +1191,66 @@ async function importInbox(manual) {
   } finally { S.importing = false; idle(); }
 }
 
+/* ---------- クアデルノの手書きノートの取り込み ---------- */
+// PCのプログラム（クアデルノ取り込み/）が、クアデルノの「スクラップ帳」フォルダのノートを1ページ1枚の画像にして、
+// ドライブの「スクラップ帳_受け取り/クアデルノ」に置く（ファイル名：ノート名_p01.png）。
+// 開いたときに1ページ＝1件として登録する。書き足されたページ（更新日時が変わった画像）は、同じ件の画像と文字だけ差し替える
+// （タイトル・タグ・メモは手で直したものを残す）。受け取りフォルダのファイルは読むだけ。
+const QUAD_FOLDER = 'クアデルノ';
+const QUAD_NAME = 'クアデルノ';
+const isQuad = i => i.kind === 'quaderno';
+async function importQuaderno(manual) {
+  if (S.store !== Drive || S.qImporting) return;
+  S.qImporting = true; let added = 0, updated = 0;
+  try {
+    const inbox = await Tasks.folder(INBOX_FOLDER);
+    if (!inbox) return;
+    const fid = await Drive.findOne(`name='${QUAD_FOLDER}' and '${inbox}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+    if (!fid) { if (manual) toast(`「${INBOX_FOLDER}」に「${QUAD_FOLDER}」フォルダがありません`); return; }
+    const seen = S.index.quaderno || {};
+    const files = (await Tasks.list(fid, QUAD_FOLDER))
+      .filter(f => /^image\//.test(f.mimeType || ''))
+      .filter(f => { const r = seen[f.name]; return !r || r.id !== f.id || r.mod !== f.modifiedTime; })
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    for (const f of files) {
+      busy(`クアデルノのノートを取り込んでいます…（${added + updated + 1}／${files.length}）`);
+      const m = f.name.replace(/\.\w+$/, '').match(/^(.*)_p(\d+)$/);
+      const note = m ? m[1] : f.name.replace(/\.\w+$/, ''), pageNo = m ? +m[2] : 1;
+      const bitmap = await createImageBitmap(await Drive.getFile(f.id));
+      const { full, thumb } = await exportPage({ kind: 'new', bitmap, rot: 0, crop: null }); bitmap.close && bitmap.close();
+      const base = `${safeName(note)}_p${pad(pageNo)}`;
+      const images = [{ fileId: await Drive.putFile(full, `${base}.jpg`, 'image'), thumbId: await Drive.putFile(thumb, `${base}_小.jpg`, 'thumb') }];
+      let ocrText = '';
+      try { ocrText = await Drive.ocr(full); } catch {}
+      const firstLine = (ocrText.split('\n').map(s => s.trim()).find(s => s.length >= 2) || '').slice(0, 40);
+      const d = new Date(f.createdTime), date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const now = new Date().toISOString();
+      let old = [];
+      S.index = await S.store.updateIndex(idx => {
+        idx.quaderno = idx.quaderno || {};
+        const prevId = idx.quaderno[f.name] && idx.quaderno[f.name].item;
+        const prev = prevId && idx.items.find(x => x.id === prevId);
+        if (prev) {
+          old = prev.images || [];
+          Object.assign(prev, { images, ocrText, updatedAt: now });
+          idx.quaderno[f.name] = { id: f.id, mod: f.modifiedTime, item: prev.id }; updated++;
+        } else {
+          const rec = { id: uid(), createdAt: now, updatedAt: now, kind: 'quaderno', source: QUAD_NAME, title: firstLine || `${note}（${pageNo}ページ）`,
+            pubDate: date, page: `${note}　${pageNo}ページ`, tags: [QUAD_NAME], memo: '', url: '', ocrText, images, srcQuaderno: f.name };
+          idx.items.push(rec);
+          idx.quaderno[f.name] = { id: f.id, mod: f.modifiedTime, item: rec.id }; added++;
+        }
+      });
+      cacheIndex();
+      for (const im of old) { Drive.removeFile(im.fileId).catch(() => {}); Drive.removeFile(im.thumbId).catch(() => {}); S.thumbs.delete(im.thumbId); S.fulls.delete(im.fileId); }
+    }
+    if (added || updated) { toast(`クアデルノのノート：新しく${added}件、書き足し${updated}件を取り込みました`, 4000); if (onListOrDetail()) route(); }
+    else if (manual) toast('クアデルノの新しいノートはありませんでした');
+  } catch (e) {
+    toast('クアデルノのノートを取り込めませんでした：' + e.message, 6000);
+  } finally { S.qImporting = false; idle(); }
+}
+
 /* ---------- ログイン ---------- */
 function renderLogin(msg) {
   $('#syncBtn').hidden = true; $('#tasksBtn').hidden = true;
@@ -1213,6 +1276,7 @@ async function refresh(showToast) {
     if (showToast) toast('最新の状態にしました');
   } catch (e) { toast('読み込めませんでした：' + e.message, 6000); return; }
   await importInbox(false);
+  await importQuaderno(false);
 }
 $('#syncBtn').addEventListener('click', () => refresh(true));
 
