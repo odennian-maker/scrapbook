@@ -1095,10 +1095,22 @@ function ymd(s) {
 function parseIssue(text, file) {
   text = String(text).replace(/^﻿/, '').replace(/\r\n/g, '\n');
   const meta = {}; let body = text;
+  const unesc = s => s.replace(/\\([\\`*_{}\[\]()#+\-.!>~|=])/g, '$1');
   const fm = text.match(/^---\n([\s\S]*?)\n---[ \t]*(\n|$)/);
   if (fm) {
     body = text.slice(fm[0].length);
-    fm[1].split('\n').forEach(l => { const k = l.match(/^\s*([^:：]+?)\s*[:：]\s*(.*)$/); if (k) meta[k[1].trim().toLowerCase()] = k[2].trim(); });
+    fm[1].split('\n').forEach(l => { const k = l.match(/^\s*([^:：]+?)\s*[:：]\s*(.*)$/); if (k) meta[k[1].trim().toLowerCase()] = unesc(k[2].trim()); });
+  } else {
+    // Googleドキュメントに変換された場合など、「---」の囲みが消えていても、先頭の「項目: 値」の行を読む
+    const KEYS = /^\s*(分類|発刊日|号|号数|タイトル|タグ|category|date|issue|title|tags)\s*[:：]\s*(.*)$/i;
+    const lines = text.split('\n'); let i = 0;
+    for (; i < lines.length; i++) {
+      const l = unesc(lines[i]).trim();
+      if (!l || /^([-*_])\1{2,}$/.test(l)) continue;
+      const k = l.match(KEYS); if (!k) break;
+      meta[k[1].toLowerCase()] = k[2].trim();
+    }
+    if (Object.keys(meta).length) body = lines.slice(i).join('\n');
   }
   const get = (...ks) => { for (const k of ks) if (meta[k]) return meta[k]; return ''; };
   const unq = s => { const m = s.match(/^(["'「『])(.*)(["'」』])$/); return (m ? m[2] : s).trim(); };  // 全体を囲む引用符だけ外す
@@ -1135,10 +1147,17 @@ async function importInbox(manual) {
     const files = await Tasks.list(fid, INBOX_FOLDER);
     const done = new Set([...(S.index.importedInbox || []), ...items().map(i => i.srcInbox).filter(Boolean)]);
     const usedImg = new Set(items().map(i => i.srcImage).filter(Boolean));
-    const mds = files.filter(f => /\.(md|markdown)$/i.test(f.name) && !done.has(f.id)).sort((a, b) => a.createdTime.localeCompare(b.createdTime));
+    // .md は、ドライブに上げたときに Google ドキュメントへ変換されることがある（その場合は文字だけ書き出して読む）
+    const GDOC = 'application/vnd.google-apps.document';
+    const mds = files.filter(f => (/\.(md|markdown)$/i.test(f.name) || f.mimeType === GDOC) && !done.has(f.id)).sort((a, b) => a.createdTime.localeCompare(b.createdTime));
     const imgs = files.filter(f => /^image\//.test(f.mimeType || ''));
     for (const md of mds) {
-      const meta = parseIssue(await (await Drive.api(`drive/v3/files/${md.id}?alt=media`)).text(), md);
+      let raw;
+      if (md.mimeType === GDOC) {
+        try { raw = await (await Drive.api(`drive/v3/files/${md.id}/export?mimeType=text/markdown`)).text(); }
+        catch { raw = await (await Drive.api(`drive/v3/files/${md.id}/export?mimeType=text/plain`)).text(); }
+      } else raw = await (await Drive.api(`drive/v3/files/${md.id}?alt=media`)).text();
+      const meta = parseIssue(raw, md);
       if (meta.kind && meta.kind !== BUDDY_NAME) continue;                    // ほかの分類は取り込まない
       const img = pickCover(md, meta, imgs.filter(f => !usedImg.has(f.id)));
       if (!img && Date.now() - Date.parse(md.createdTime) < 6 * 3600e3) continue;  // 表紙がまだ置かれていない（6時間待つ）
