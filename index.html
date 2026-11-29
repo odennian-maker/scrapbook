@@ -54,6 +54,14 @@ main{max-width:1100px;margin:0 auto;padding:12px 16px 100px}
 .thumb .noimg{display:grid;place-items:center;height:100%;color:var(--muted);font-size:.85rem;padding:8px;text-align:center}
 .pages-n{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:.75rem;border-radius:6px;padding:1px 7px}
 .card .meta{padding:8px 10px 10px}
+.kind-b{position:absolute;left:6px;top:6px;background:#b5452e;color:#fff;font-size:.7rem;font-weight:700;border-radius:6px;padding:1px 7px;letter-spacing:.04em}
+.card.buddy .thumb img{object-position:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:10px 0 0}
+.seg button{border:none;background:var(--card);padding:6px 14px;cursor:pointer;font-size:.9rem}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.images.cover .imgbtn{max-width:420px}
+.md.digest{margin:12px 0}
 .card .title{font-weight:700;font-size:.95rem;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card .sub{color:var(--muted);font-size:.78rem;margin-top:2px}
 .card .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
@@ -382,11 +390,14 @@ function tagCounts() {
   const m = new Map(); items().forEach(i => (i.tags || []).forEach(t => m.set(t, (m.get(t) || 0) + 1)));
   return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
 }
+const isBuddy = i => i.kind === 'buddy';
 function matches(i) {
+  if (S.kind === 'buddy' && !isBuddy(i)) return false;
+  if (S.kind === 'news' && isBuddy(i)) return false;
   if (S.tag && !(i.tags || []).includes(S.tag)) return false;
   const terms = norm(S.q).split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
-  const hay = norm([i.title, i.source, i.page, i.memo, i.ocrText, i.url, i.pubDate, fmtDate(i.pubDate), ...(i.tags || [])].join('\n'));
+  const hay = norm([i.title, i.source, i.page, i.memo, i.ocrText, i.digest, i.url, i.pubDate, fmtDate(i.pubDate), ...(i.tags || [])].join('\n'));
   return terms.every(t => hay.includes(t));
 }
 function sorted(list) {
@@ -397,17 +408,21 @@ function sorted(list) {
 }
 function card(i) {
   const im = (i.images || [])[0];
-  return `<a class="card" href="#/item/${esc(i.id)}">
-    <div class="thumb">${im ? `<img data-thumb="${esc(im.thumbId)}" alt="">` : `<div class="noimg">${i.url ? 'ウェブの記事' : '画像なし'}</div>`}
-      ${(i.images || []).length > 1 ? `<span class="pages-n">${i.images.length}枚</span>` : ''}</div>
+  const b = isBuddy(i);
+  return `<a class="card${b ? ' buddy' : ''}" href="#/item/${esc(i.id)}">
+    <div class="thumb">${im ? `<img data-thumb="${esc(im.thumbId)}" alt="">` : `<div class="noimg">${b ? '週刊バディ男' : i.url ? 'ウェブの記事' : '画像なし'}</div>`}
+      ${(i.images || []).length > 1 ? `<span class="pages-n">${i.images.length}枚</span>` : ''}
+      ${b ? '<span class="kind-b">週刊バディ男</span>' : ''}</div>
     <div class="meta"><div class="title">${esc(i.title) || '（無題）'}</div>
-      <div class="sub">${esc([i.source, fmtDate(i.pubDate)].filter(Boolean).join('　'))}</div>
+      <div class="sub">${esc((b ? [i.page, fmtDate(i.pubDate)] : [i.source, fmtDate(i.pubDate)]).filter(Boolean).join('　'))}</div>
       ${(i.tags || []).length ? `<div class="tags">${i.tags.slice(0, 4).map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}</div></a>`;
 }
 function renderList() {
   const tags = tagCounts();
   view.innerHTML = `
     <div class="search"><input id="q" type="search" enterkeyhint="search" placeholder="言葉でさがす（本文・タイトル・メモ・タグ）" value="${esc(S.q)}"></div>
+    ${items().some(isBuddy) ? `<div class="seg" role="tablist">${[['', 'すべて'], ['news', '新聞・ウェブ'], ['buddy', '週刊バディ男']].map(([k, l]) =>
+      `<button type="button" data-kind="${k}" class="${(S.kind || '') === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     <div class="row">
       <select id="sort" aria-label="並べ方">
         <option value="pub">掲載日が新しい順</option><option value="pubOld">掲載日が古い順</option><option value="added">追加した順</option>
@@ -419,6 +434,7 @@ function renderList() {
   $('#q').addEventListener('input', e => { S.q = e.target.value; renderGrid(); });
   $('#sort').addEventListener('change', e => { S.sort = e.target.value; renderGrid(); });
   $$('.chip[data-tag]').forEach(b => b.addEventListener('click', () => { S.tag = S.tag === b.dataset.tag ? '' : b.dataset.tag; renderList(); }));
+  $$('.seg button').forEach(b => b.addEventListener('click', () => { S.kind = b.dataset.kind; renderList(); }));
   renderGrid();
 }
 function renderGrid() {
@@ -443,8 +459,10 @@ function renderDetail(id) {
     ${url ? `<p style="word-break:break-all;margin:4px 0"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></p>` : ''}
     ${(it.tags || []).length ? `<div class="tags">${it.tags.map(t => `<button class="chip" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
     ${it.memo ? `<div class="memo"><h2>メモ</h2>${esc(it.memo)}</div>` : ''}
-    ${(it.images || []).length ? `<div class="images">${it.images.map((im, k) => `<button class="imgbtn" data-full="${esc(im.fileId)}"><img data-thumb="${esc(im.thumbId)}" alt="${k + 1}枚目"></button>`).join('')}</div>` : ''}
-    <details class="ocr"><summary>本文・読み取った文字${it.ocrText ? `（${it.ocrText.length.toLocaleString()}字）` : '（なし）'}</summary>
+    ${(it.images || []).length ? `<div class="images${isBuddy(it) ? ' cover' : ''}">${it.images.map((im, k) => `<button class="imgbtn" data-full="${esc(im.fileId)}"><img data-thumb="${esc(im.thumbId)}" alt="${isBuddy(it) ? '表紙' : (k + 1) + '枚目'}"></button>`).join('')}</div>` : ''}
+    ${isBuddy(it) ? `<article class="md digest">${it.digest ? mdToHtml(it.digest) : '<p class="hint">記事ダイジェストがありません。</p>'}</article>
+      ${it.digest ? '<div class="actions" style="margin:8px 0"><button class="btn" id="copyDigest">記事をコピー</button></div>' : ''}` : ''}
+    <details class="ocr"${isBuddy(it) ? ' hidden' : ''}><summary>本文・読み取った文字${it.ocrText ? `（${it.ocrText.length.toLocaleString()}字）` : '（なし）'}</summary>
       ${it.ocrText ? `<pre>${esc(it.ocrText)}</pre>` : '<p class="hint">まだ読み取っていません。</p>'}
       <div class="actions" style="margin:8px 0 0">
         ${it.ocrText ? '<button class="btn" id="copyOcr">文字をコピー</button>' : ''}
@@ -464,6 +482,8 @@ function renderDetail(id) {
   if (copy) copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(it.ocrText); toast('コピーしました'); } catch { toast('コピーできませんでした'); } });
   const re = $('#reOcr');
   if (re) re.addEventListener('click', () => reOcr(it));
+  const cd = $('#copyDigest');
+  if (cd) cd.addEventListener('click', async () => { try { await navigator.clipboard.writeText(it.digest); toast('コピーしました'); } catch { toast('コピーできませんでした'); } });
   $('#del').addEventListener('click', () => removeItem(it));
 }
 function openViewer(fileId) {
@@ -623,9 +643,11 @@ function renderForm(id) {
     <label>タグ（スペースか「、」で区切る）<input name="tags" id="tagsIn" value="${esc((v.tags || []).join(' '))}" placeholder="例：介護保険 市立病院"></label>
     <div class="suggest" id="suggest"></div>
     <label>メモ（なぜ気になったか、使い道など）<textarea name="memo" rows="4">${esc(v.memo)}</textarea></label>
+    ${it && isBuddy(it) ? `<label>記事ダイジェスト（Markdown）<textarea name="digest" rows="12">${esc(it.digest)}</textarea></label>
+    <textarea name="ocrText" id="bodyIn" hidden>${esc(v.ocrText)}</textarea>` : `
     ${S.store.canOcr ? `<label class="check"><input type="checkbox" name="ocr" checked> ${ocrNote}</label>`
       : `<p class="hint">お試しモードでは、文字の読み取りは使えません（Googleドライブにつなぐと使えます）。</p>`}
-    <label>${it ? '本文・読み取った文字（直せます）' : '本文（記事の文章を貼り付けると、言葉でさがせます。写真の文字は保存のときに読み取って、ここに足します）'}<textarea name="ocrText" id="bodyIn" rows="6">${esc(v.ocrText)}</textarea></label>
+    <label>${it ? '本文・読み取った文字（直せます）' : '本文（記事の文章を貼り付けると、言葉でさがせます。写真の文字は保存のときに読み取って、ここに足します）'}<textarea name="ocrText" id="bodyIn" rows="6">${esc(v.ocrText)}</textarea></label>`}
     <div class="actions"><button class="btn primary" type="submit" style="min-width:160px">保存する</button></div>
   </form>`;
   $('#sourceSel').addEventListener('change', e => {
@@ -816,6 +838,7 @@ async function saveForm(it) {
     source: (fd.get('sourceSel') === '__other' ? fd.get('sourceOther') || '' : fd.get('sourceSel') || '').trim(), pubDate: fd.get('pubDate') || '',
     page: (fd.get('page') || '').trim(), url: (fd.get('url') || '').trim(), tags: parseTags(fd.get('tags')), memo: (fd.get('memo') || '').trim()
   };
+  if (it && isBuddy(it)) fields.digest = String(fd.get('digest') || '').trim();
   if (!F.pages.length && !fields.title && !fields.url) { toast('画像か、タイトル・URLを入れてください'); return; }
   const doOcr = S.store.canOcr && fd.get('ocr') === 'on';
   const baseName = `${fields.pubDate || today()}_${safeName(fields.title)}`;
@@ -1060,6 +1083,92 @@ function mdToHtml(md) {
   return out.join('\n');
 }
 
+/* ---------- 週刊バディ男の取り込み ---------- */
+// ドライブの「スクラップ帳_受け取り」に置かれた記事（.md）と表紙画像を、開いたときにスクラップとして登録する。
+// 受け取りフォルダのファイルは読むだけ（書き換え・削除はしない）。取り込んだ記事は目録に記録し、二度は取り込まない。
+const INBOX_FOLDER = 'スクラップ帳_受け取り';
+const BUDDY_NAME = '週刊バディ男';
+function ymd(s) {
+  const m = String(s || '').match(/(\d{4})\s*[-\/年.]\s*(\d{1,2})\s*[-\/月.]\s*(\d{1,2})/);
+  return m ? `${m[1]}-${pad(+m[2])}-${pad(+m[3])}` : '';
+}
+function parseIssue(text, file) {
+  text = String(text).replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  const meta = {}; let body = text;
+  const fm = text.match(/^---\n([\s\S]*?)\n---[ \t]*(\n|$)/);
+  if (fm) {
+    body = text.slice(fm[0].length);
+    fm[1].split('\n').forEach(l => { const k = l.match(/^\s*([^:：]+?)\s*[:：]\s*(.*)$/); if (k) meta[k[1].trim().toLowerCase()] = k[2].trim(); });
+  }
+  const get = (...ks) => { for (const k of ks) if (meta[k]) return meta[k]; return ''; };
+  const unq = s => { const m = s.match(/^(["'「『])(.*)(["'」』])$/); return (m ? m[2] : s).trim(); };  // 全体を囲む引用符だけ外す
+  let title = unq(get('タイトル', 'title'));
+  if (!title) { const h = body.match(/^#{1,3}\s+(.+)$/m); title = h ? h[1].trim() : file.name.replace(/\.\w+$/, ''); }
+  const local = d => { const x = new Date(d); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+  const date = ymd(get('発刊日', 'date')) || ymd(file.name) || local(file.createdTime);
+  const tags = parseTags(get('タグ', 'tags').replace(/^\[|\]$/g, '').replace(/["'「」]/g, ''));
+  const issue = (get('号', '号数', 'issue').match(/\d+/) || [])[0] || '';
+  return { kind: unq(get('分類', 'category')), title, date, tags, issue, body: body.trim() };
+}
+// 記事と組になる表紙画像を選ぶ：同じ名前 → 名前に発刊日を含む → 近い時刻（6時間以内）に置かれたもの
+function pickCover(md, meta, imgs) {
+  const stem = md.name.replace(/\.\w+$/, '');
+  let hit = imgs.find(f => f.name.replace(/\.\w+$/, '') === stem) || imgs.find(f => f.name.includes(meta.date));
+  if (hit) return hit;
+  const t = Date.parse(md.createdTime);
+  const near = imgs.map(f => [f, Math.abs(Date.parse(f.createdTime) - t)]).filter(([, d]) => d < 6 * 3600e3).sort((a, b) => a[1] - b[1]);
+  return near.length ? near[0][0] : null;
+}
+// 表紙は縦横比3:4にそろえる（はみ出す分は左右、または下を切る）
+function crop34(bm) {
+  const r = bm.width / bm.height;
+  if (Math.abs(r - 0.75) < 0.01) return null;
+  if (r > 0.75) { const w = 0.75 / r; return { x: (1 - w) / 2, y: 0, w, h: 1 }; }
+  return { x: 0, y: 0, w: 1, h: r / 0.75 };
+}
+async function importInbox(manual) {
+  if (S.store !== Drive || S.importing) return;
+  S.importing = true; let n = 0;
+  try {
+    const fid = await Tasks.folder(INBOX_FOLDER);
+    if (!fid) { if (manual) toast(`ドライブに「${INBOX_FOLDER}」フォルダがありません`); return; }
+    const files = await Tasks.list(fid, INBOX_FOLDER);
+    const done = new Set([...(S.index.importedInbox || []), ...items().map(i => i.srcInbox).filter(Boolean)]);
+    const usedImg = new Set(items().map(i => i.srcImage).filter(Boolean));
+    const mds = files.filter(f => /\.(md|markdown)$/i.test(f.name) && !done.has(f.id)).sort((a, b) => a.createdTime.localeCompare(b.createdTime));
+    const imgs = files.filter(f => /^image\//.test(f.mimeType || ''));
+    for (const md of mds) {
+      const meta = parseIssue(await (await Drive.api(`drive/v3/files/${md.id}?alt=media`)).text(), md);
+      if (meta.kind && meta.kind !== BUDDY_NAME) continue;                    // ほかの分類は取り込まない
+      const img = pickCover(md, meta, imgs.filter(f => !usedImg.has(f.id)));
+      if (!img && Date.now() - Date.parse(md.createdTime) < 6 * 3600e3) continue;  // 表紙がまだ置かれていない（6時間待つ）
+      busy(`${BUDDY_NAME}を取り込んでいます…`);
+      const images = [];
+      if (img) {
+        usedImg.add(img.id);
+        const bitmap = await createImageBitmap(await Drive.getFile(img.id));
+        const pg = { kind: 'new', bitmap, rot: 0, crop: crop34(bitmap) };
+        const { full, thumb } = await exportPage(pg); bitmap.close && bitmap.close();
+        const base = `${meta.date}_${safeName(BUDDY_NAME + (meta.issue ? '_第' + meta.issue + '号' : ''))}`;
+        images.push({ fileId: await Drive.putFile(full, `${base}_表紙.jpg`, 'image'), thumbId: await Drive.putFile(thumb, `${base}_表紙_小.jpg`, 'thumb') });
+      }
+      const now = new Date().toISOString();
+      const rec = { id: uid(), createdAt: now, updatedAt: now, kind: 'buddy', source: BUDDY_NAME, title: meta.title, pubDate: meta.date,
+        page: meta.issue ? `第${meta.issue}号` : '', tags: meta.tags, digest: meta.body, memo: '', url: '', ocrText: '', images,
+        srcInbox: md.id, srcImage: img ? img.id : '' };
+      S.index = await S.store.updateIndex(idx => {
+        idx.importedInbox = [...new Set([...(idx.importedInbox || []), md.id])];
+        if (!idx.items.some(x => x.srcInbox === md.id)) idx.items.push(rec);
+      });
+      cacheIndex(); n++;
+    }
+    if (n) { toast(`${BUDDY_NAME}を${n}号取り込みました`); if (onListOrDetail()) route(); }
+    else if (manual) toast('新しい号はありませんでした');
+  } catch (e) {
+    toast(`${BUDDY_NAME}を取り込めませんでした：` + e.message, 6000);
+  } finally { S.importing = false; idle(); }
+}
+
 /* ---------- ログイン ---------- */
 function renderLogin(msg) {
   $('#syncBtn').hidden = true; $('#tasksBtn').hidden = true;
@@ -1083,7 +1192,8 @@ async function refresh(showToast) {
     S.index = await S.store.loadIndex(); cacheIndex();
     if (onListOrDetail()) route();
     if (showToast) toast('最新の状態にしました');
-  } catch (e) { toast('読み込めませんでした：' + e.message, 6000); }
+  } catch (e) { toast('読み込めませんでした：' + e.message, 6000); return; }
+  await importInbox(false);
 }
 $('#syncBtn').addEventListener('click', () => refresh(true));
 
