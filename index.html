@@ -473,7 +473,7 @@ function renderDetail(id) {
         ${it.ocrText ? '<button class="btn" id="copyOcr">文字をコピー</button>' : ''}
         ${S.store.canOcr && (it.images || []).length ? `<button class="btn" id="reOcr">${it.ocrText ? '読み取り直す' : '文字を読み取る'}</button>` : ''}
       </div></details>
-    <div class="actions"><a class="btn" href="#/edit/${esc(it.id)}">編集する</a><button class="btn danger" id="del">削除する</button></div>
+    <div class="actions"><a class="btn" href="#/edit/${esc(it.id)}">編集する</a>${isBuddy(it) && S.store === Drive ? '<button class="btn" id="swapCover">表紙を差し替える</button>' : ''}<button class="btn danger" id="del">削除する</button></div>
     <p class="stamp">追加：${fmtStamp(it.createdAt)}　更新：${fmtStamp(it.updatedAt)}</p>
   </article>`;
   hydrateThumbs(view);
@@ -489,7 +489,50 @@ function renderDetail(id) {
   if (re) re.addEventListener('click', () => reOcr(it));
   const cd = $('#copyDigest');
   if (cd) cd.addEventListener('click', async () => { try { await navigator.clipboard.writeText(it.digest); toast('コピーしました'); } catch { toast('コピーできませんでした'); } });
+  const sw = $('#swapCover');
+  if (sw) sw.addEventListener('click', () => pickNewCover(it));
   $('#del').addEventListener('click', () => removeItem(it));
+}
+// 受け取りフォルダに置いた新しい画像から、取り込み済みの号の表紙を選び直す
+async function pickNewCover(it) {
+  busy('受け取りフォルダを見ています…');
+  let cands = [];
+  try {
+    const fid = await Tasks.folder(INBOX_FOLDER);
+    if (!fid) { idle(); toast(`ドライブに「${INBOX_FOLDER}」フォルダがありません`); return; }
+    const files = await Tasks.list(fid, INBOX_FOLDER);
+    const used = new Set(items().map(i => i.srcImage).filter(Boolean));
+    cands = files.filter(f => /^image\//.test(f.mimeType || '') && !used.has(f.id)).sort((a, b) => b.createdTime.localeCompare(a.createdTime));
+  } catch (e) { idle(); toast('読み込めませんでした：' + e.message, 6000); return; }
+  idle();
+  if (!cands.length) { toast('差し替えられる新しい画像が、受け取りフォルダにありません'); return; }
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div style="background:#fff;color:#222;width:calc(100% - 24px);max-width:520px;margin:5vh auto;padding:16px;border-radius:12px;max-height:90vh;overflow:auto">
+    <h2 style="margin:0 0 8px;font-size:1.1rem">新しい表紙を選んでください</h2>
+    <p style="color:#555;margin:0 0 8px">受け取りフォルダの、まだ使っていない画像です（新しい順）。</p>
+    <div id="candList">${cands.map(f => `<button class="btn" data-id="${esc(f.id)}" style="display:block;width:100%;margin:8px 0;text-align:left"><img alt="" style="width:100%;display:block;margin-bottom:4px"><span>${esc(f.name)}（${fmtStamp(f.createdTime)}）</span></button>`).join('')}</div>
+    <button class="btn" id="candClose">閉じる</button></div>`;
+  document.body.appendChild(m);
+  $('#candClose', m).addEventListener('click', () => m.remove());
+  $$('#candList button', m).forEach(b => {
+    Drive.getFile(b.dataset.id).then(bl => { $('img', b).src = URL.createObjectURL(bl); }).catch(() => {});
+    b.addEventListener('click', async () => {
+      const f = cands.find(x => x.id === b.dataset.id);
+      if (!confirm(`この画像に表紙を差し替えますか？\n${f.name}\n（今の表紙の画像はGoogleドライブのゴミ箱に移ります）`)) return;
+      m.remove(); busy('表紙を差し替えています…');
+      try {
+        const bitmap = await createImageBitmap(await Drive.getFile(f.id));
+        const { full, thumb } = await exportPage({ kind: 'new', bitmap, rot: 0, crop: cropCover(bitmap) }); bitmap.close && bitmap.close();
+        const base = `${it.pubDate}_${safeName(BUDDY_NAME + (it.page ? '_' + it.page : ''))}_${Date.now().toString(36)}`;
+        const img = { fileId: await Drive.putFile(full, `${base}_表紙.jpg`, 'image'), thumbId: await Drive.putFile(thumb, `${base}_表紙_小.jpg`, 'thumb') };
+        const old = it.images || [];
+        S.index = await S.store.updateIndex(idx => { const r = idx.items.find(x => x.id === it.id); if (r) { r.images = [img]; r.srcImage = f.id; r.updatedAt = new Date().toISOString(); } });
+        cacheIndex();
+        for (const im of old) { S.store.removeFile(im.fileId).catch(() => {}); S.store.removeFile(im.thumbId).catch(() => {}); }
+        idle(); toast('表紙を差し替えました'); renderDetail(it.id);
+      } catch (e) { idle(); toast('差し替えられませんでした：' + e.message, 6000); }
+    });
+  });
 }
 function openViewer(fileId) {
   const m = document.createElement('div'); m.className = 'modal viewer';
